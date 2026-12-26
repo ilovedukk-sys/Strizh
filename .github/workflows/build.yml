@@ -44,6 +44,17 @@ jobs:
           mkdir -p out/tls && cp golub/out/tls/libgolub_tls.so out/tls/
           tests/Strizh.Tests/bin/Debug/net10.0/Strizh.Tests -class Strizh.Tests.LiveTests -showLiveOutput
 
+  key:
+    name: Ключ Google
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check_key.py
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+
   phone:
     name: Приложение для телефона
     runs-on: windows-2022

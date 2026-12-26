@@ -1,9 +1,7 @@
 using System;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Strizh.Google;
-using Strizh.Media;
 using Strizh.YouTube;
 using Windows.Graphics.Display;
 using Windows.System;
@@ -14,13 +12,18 @@ using Windows.UI.Xaml.Navigation;
 
 namespace Strizh.App
 {
-    /// <summary>Лента, поиск и подписки. Пробная версия: здесь проверяется, что всё это вообще работает на телефоне.</summary>
+    /// <summary>Лента, поиск, подписки и своё.</summary>
     public sealed partial class MainPage : Page
     {
+        private const int HomeTab = 0;
         private const int SearchTab = 1;
-        private const int AccountTab = 2;
+        private const int ChannelTab = 2;
+        private const int AccountTab = 3;
+
+        private const string SignInNote = "Войдите в аккаунт Google на вкладке «моё», чтобы увидеть свои подписки.";
 
         private CancellationTokenSource _signIn;
+        private CancellationTokenSource _suggesting;
         private bool _isStarted;
 
         public MainPage()
@@ -28,6 +31,8 @@ namespace Strizh.App
             InitializeComponent();
             NavigationCacheMode = NavigationCacheMode.Required; // вернувшись из видео, список не должен прыгать наверх
             Tabs.SelectionChanged += OnTabChanged;
+            // Поле с подсказками забирает нажатие «ввода» себе, поэтому его приходится слушать и после этого.
+            Query.AddHandler(KeyDownEvent, new KeyEventHandler(OnQueryKey), true);
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -40,24 +45,32 @@ namespace Strizh.App
             _isStarted = true;
         }
 
-        private void OnVideoClicked(object sender, ItemClickEventArgs e)
+        private void OnItemClicked(object sender, ItemClickEventArgs e)
         {
-            Frame.Navigate(typeof(PlayerPage), ((VideoItem)e.ClickedItem).Id);
+            Navigation.Open(Frame, (FeedItem)e.ClickedItem);
         }
 
         private async void OnRefresh(object sender, RoutedEventArgs e)
         {
-            if (Tabs.SelectedIndex == SearchTab)
-                await SearchAsync();
-            else if (Tabs.SelectedIndex == AccountTab)
-                await ShowAccountAsync();
-            else
-                await LoadHomeAsync();
+            await LoadTabAsync(true);
         }
 
         private async void OnTabChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (Tabs.SelectedIndex == AccountTab && _signIn == null && ChannelList.Items.Count == 0)
+            FindButton.Visibility = Tabs.SelectedIndex == SearchTab ? Visibility.Visible : Visibility.Collapsed;
+            if (_isStarted)
+                await LoadTabAsync(false);
+        }
+
+        private async Task LoadTabAsync(bool isAsked)
+        {
+            if (Tabs.SelectedIndex == HomeTab && isAsked)
+                await LoadHomeAsync();
+            else if (Tabs.SelectedIndex == SearchTab && isAsked)
+                await SearchAsync();
+            else if (Tabs.SelectedIndex == ChannelTab && (isAsked || ChannelList.Items.Count == 0))
+                await LoadChannelsAsync();
+            else if (Tabs.SelectedIndex == AccountTab && _signIn == null && (isAsked || PlaylistList.Items.Count == 0))
                 await ShowAccountAsync();
         }
 
@@ -65,50 +78,103 @@ namespace Strizh.App
 
         private async Task LoadHomeAsync()
         {
-            await LoadAsync(HomeList, HomeNote, HomeProgress, next => Services.YouTube.GetHomeAsync(next, CancellationToken.None),
-                "Лента пока пустая. Найдите что-нибудь через поиск и посмотрите хотя бы минуту: после двух-трёх видео YouTube начнёт её подбирать.");
+            await Navigation.RunAsync(HomeProgress, HomeNote, async () =>
+            {
+                var feed = await HomeFeed.LoadAsync(Services.YouTube, Services.Google, CancellationToken.None);
+                HomeList.ItemsSource = new FeedList(feed, next => Services.YouTube.GetHomeAsync(next, CancellationToken.None));
+                if (feed.Items.Count == 0)
+                    HomeNote.Text = "Лента пока пустая. Найдите что-нибудь через поиск и посмотрите хотя бы минуту: после двух-трёх видео YouTube начнёт её подбирать.";
+            });
+        }
+
+        private async void OnQueryChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs e)
+        {
+            if (e.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
+                return;
+            _suggesting?.Cancel();
+            var suggesting = _suggesting = new CancellationTokenSource();
+            var query = sender.Text.Trim();
+            try
+            {
+                await Task.Delay(300, suggesting.Token); // пока набирают, запросов не шлём
+                var suggestions = query.Length == 0 ? null : await Services.YouTube.SuggestAsync(query, suggesting.Token);
+                if (!suggesting.IsCancellationRequested)
+                    sender.ItemsSource = suggestions;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        private async void OnSuggestionChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs e)
+        {
+            sender.Text = (string)e.SelectedItem;
+            await SearchAsync();
         }
 
         private async void OnQueryKey(object sender, KeyRoutedEventArgs e)
         {
-            if (e.Key != VirtualKey.Enter)
-                return;
-            e.Handled = true;
-            Focus(FocusState.Programmatic); // убирает клавиатуру
+            if (e.Key == VirtualKey.Enter)
+                await SearchAsync();
+        }
+
+        private async void OnFind(object sender, RoutedEventArgs e)
+        {
             await SearchAsync();
         }
 
         private async Task SearchAsync()
         {
+            _suggesting?.Cancel();
+            Query.ItemsSource = null;
+            Focus(FocusState.Programmatic); // убирает клавиатуру
             var query = Query.Text.Trim();
-            if (query.Length > 0)
-                await LoadAsync(SearchList, SearchNote, SearchProgress, next => Services.YouTube.SearchAsync(query, next, CancellationToken.None), "Ничего не нашлось.");
+            if (query.Length == 0)
+                return;
+            await Navigation.RunAsync(SearchProgress, SearchNote, async () =>
+            {
+                var feed = await Services.YouTube.SearchAsync(query, null, CancellationToken.None);
+                SearchList.ItemsSource = new FeedList(feed, next => Services.YouTube.SearchAsync(query, next, CancellationToken.None));
+                if (feed.Items.Count == 0)
+                    SearchNote.Text = "Ничего не нашлось.";
+            });
         }
 
-        private static async Task LoadAsync(ListView list, TextBlock note, ProgressBar progress, Func<string, Task<Feed>> load, string empty)
+        #endregion
+
+        #region Подписки и плейлисты
+
+        private async Task LoadChannelsAsync()
         {
-            if (progress.Visibility == Visibility.Visible)
-                return; // уже загружается
-            progress.Visibility = Visibility.Visible;
-            note.Text = "";
-            try
+            if (!Services.IsSignedIn)
             {
-                var feed = await load(null);
-                list.ItemsSource = new VideoList(feed, load);
-                note.Text = feed.Items.Count == 0 ? empty : "";
+                ChannelList.ItemsSource = null;
+                ChannelNote.Text = SignInNote;
+                return;
             }
-            catch (Exception e)
+            await Navigation.RunAsync(ChannelProgress, ChannelNote, async () =>
             {
-                note.Text = Explain(e);
-            }
-            progress.Visibility = Visibility.Collapsed;
+                var channels = await Services.Google.GetSubscriptionsAsync(CancellationToken.None);
+                ChannelList.ItemsSource = channels;
+                if (channels.Count == 0)
+                    ChannelNote.Text = "Подписок в аккаунте нет.";
+            });
         }
 
-        internal static string Explain(Exception e)
+        private void OnChannelClicked(object sender, ItemClickEventArgs e)
         {
-            if (e is HttpRequestException || e is OperationCanceledException)
-                return "Нет связи с сервером. " + e.Message;
-            return e is YouTubeException || e is LinkRefusedException || e is GoogleException ? e.Message : e.GetType().Name + ": " + e.Message;
+            Navigation.OpenChannel(Frame, ((Subscription)e.ClickedItem).ChannelId);
+        }
+
+        private void OnLikedClicked(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(PlaylistPage), new PlaylistAddress { Title = "Понравившиеся", IsOwn = true });
+        }
+
+        private void OnPlaylistClicked(object sender, ItemClickEventArgs e)
+        {
+            var item = (FeedItem)e.ClickedItem;
+            Frame.Navigate(typeof(PlaylistPage), new PlaylistAddress { Id = item.Id, Title = item.Title, IsOwn = true });
         }
 
         #endregion
@@ -117,41 +183,31 @@ namespace Strizh.App
 
         private async Task ShowAccountAsync()
         {
-            var google = Services.Google;
-            if (google == null)
-            {
-                AccountNote.Text = "Эта сборка сделана без ключа Google, поэтому войти в аккаунт пока нельзя. Лента, поиск и видео работают и без него.";
-                AccountButton.Visibility = Visibility.Collapsed;
-                return;
-            }
-            AccountButton.Visibility = Visibility.Visible;
             CodeText.Visibility = Visibility.Collapsed;
-            if (!google.IsSignedIn)
+            AccountButton.Visibility = Services.Google == null ? Visibility.Collapsed : Visibility.Visible;
+            LikedButton.Visibility = Services.IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
+            AccountButton.Content = Services.IsSignedIn ? "выйти" : "войти";
+            if (!Services.IsSignedIn)
             {
-                ChannelList.ItemsSource = null;
-                AccountNote.Text = "Войдите в аккаунт Google, чтобы увидеть свои подписки. Пароль здесь вводить не придётся.";
-                AccountButton.Content = "войти";
+                PlaylistList.ItemsSource = null;
+                AccountNote.Text = Services.Google == null
+                    ? "Эта сборка сделана без ключа Google, поэтому войти в аккаунт пока нельзя. Лента, поиск и видео работают и без него."
+                    : "Войдите в аккаунт Google: появятся ваши подписки, плейлисты и понравившиеся видео. Пароль здесь вводить не придётся.";
                 return;
             }
-            AccountButton.Content = "выйти";
-            AccountNote.Text = "";
-            AccountProgress.Visibility = Visibility.Visible;
-            try
+            var isLoaded = await Navigation.RunAsync(AccountProgress, AccountNote, async () =>
             {
-                var channels = await google.GetSubscriptionsAsync(CancellationToken.None);
-                ChannelList.ItemsSource = channels;
-                AccountNote.Text = channels.Count == 0 ? "Вы вошли, но подписок в аккаунте нет." : "Вы вошли. Подписок: " + channels.Count;
-            }
-            catch (Exception e)
+                var feed = await Services.Google.GetPlaylistsAsync(null, CancellationToken.None);
+                PlaylistList.ItemsSource = new FeedList(feed, next => Services.Google.GetPlaylistsAsync(next, CancellationToken.None));
+                AccountNote.Text = feed.Items.Count == 0 ? "Вы вошли. Своих плейлистов в аккаунте нет." : "Ваши плейлисты:";
+            });
+            if (!isLoaded && !Services.IsSignedIn)
             {
-                AccountNote.Text = Explain(e);
-                if (!google.IsSignedIn)
-                {
-                    await Services.SaveAccountAsync();
-                    AccountButton.Content = "войти";
-                }
+                // Google отозвал вход. Причина уже на экране.
+                await Services.SaveAccountAsync();
+                LikedButton.Visibility = Visibility.Collapsed;
+                AccountButton.Content = "войти";
             }
-            AccountProgress.Visibility = Visibility.Collapsed;
         }
 
         private async void OnAccountClicked(object sender, RoutedEventArgs e)
@@ -168,6 +224,7 @@ namespace Strizh.App
                 await google.SignOutAsync(CancellationToken.None);
                 await Services.SaveAccountAsync();
                 AccountButton.IsEnabled = true;
+                ChannelList.ItemsSource = null;
                 await ShowAccountAsync();
                 return;
             }
@@ -179,7 +236,7 @@ namespace Strizh.App
             try
             {
                 var code = await google.StartAsync(_signIn.Token);
-                AccountNote.Text = "На компьютере или другом телефоне откройте " + code.Address.Replace("https://www.", "") + " и введите код. Это окно не закрывайте.";
+                AccountNote.Text = "На компьютере или другом телефоне откройте " + code.Address.Replace("https://www.", "") + " и введите код. Приложение не сворачивайте.";
                 CodeText.Text = code.UserCode;
                 CodeText.Visibility = Visibility.Visible;
                 await google.FinishAsync(code, _signIn.Token);
@@ -190,13 +247,15 @@ namespace Strizh.App
             }
             catch (Exception exception)
             {
-                error = Explain(exception);
+                error = Navigation.Explain(exception);
             }
             _signIn = null;
             AccountProgress.Visibility = Visibility.Collapsed;
             await ShowAccountAsync();
             if (error != null)
                 AccountNote.Text = error;
+            else if (google.IsSignedIn && HomeList.Items.Count == 0)
+                await LoadHomeAsync(); // теперь её есть из чего составить
         }
 
         #endregion

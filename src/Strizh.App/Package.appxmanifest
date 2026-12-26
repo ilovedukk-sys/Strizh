@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/2010/manifest" xmlns:m2="http://schemas.microsoft.com/appx/2013/manifest" xmlns:m3="http://schemas.microsoft.com/appx/2014/manifest" xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest">
-  <Identity Name="Golub.Strizh" Publisher="CN=Golub" Version="0.1.1.0" />
+  <Identity Name="Golub.Strizh" Publisher="CN=Golub" Version="0.2.0.0" />
   <mp:PhoneIdentity PhoneProductId="b3e1f0a7-58c2-4d69-9a4e-71c60d2f8b35" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
   <Properties>
     <DisplayName>Стриж</DisplayName>

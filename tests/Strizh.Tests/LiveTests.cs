@@ -34,7 +34,7 @@ public class LiveTests
     {
         Log($"{feed.Items.Count} видео, продолжение: {feed.Next != null}");
         foreach (var item in feed.Items.Take(5))
-            Log($"  {item.Id} {item.Length} | {item.Title} | {item.Author} | {item.Details}");
+            Log($"  {item.Id} {item.Badge} | {item.Title} | {item.Author} | {item.Details}");
     }
 
     [Fact]
@@ -185,5 +185,86 @@ public class LiveTests
             Log(await _client.GetHomeAsync(after.Next, Token));
         var restored = new YouTubeClient(_http, YouTubeSession.Load(_client.Session.Save()), "ru", "RU");
         Assert.NotEmpty((await restored.GetHomeAsync(null, Token)).Items); // лента переживает перезапуск
+    }
+
+    const string Channel = "UCBJycsmduvYEL83R_U4JriQ"; // Marques Brownlee: много видео, плейлисты и комментарии
+
+    [Fact]
+    public async Task Video_page_and_comments_are_read()
+    {
+        var page = await _client.GetPageAsync("dQw4w9WgXcQ", Token);
+        Log($"{page.Title} | {page.Views} | {page.Date} | {page.Likes} | {page.ChannelTitle} | {page.Subscribers} | описание {page.Description.Length} знаков");
+        Assert.All(new[] { page.Title, page.Views, page.Date, page.Likes, page.ChannelId, page.ChannelPicture, page.Subscribers, page.Comments }, text => Assert.False(string.IsNullOrEmpty(text)));
+        Log(page.Related);
+        Assert.True(page.Related.Items.Count > 5);
+        Assert.NotEmpty((await _client.GetMoreRelatedAsync(page.Related.Next, Token)).Items);
+
+        var comments = await _client.GetCommentsAsync(page.Comments, Token);
+        Log($"{comments.Count}: {comments.Comments.Count}, продолжение: {comments.Next != null}");
+        foreach (var comment in comments.Comments.Take(3))
+            Log($"  {comment.Author}, {comment.Date}, отметок {comment.Likes}, ответов {comment.ReplyCount}: {comment.Text.ReplaceLineEndings(" ")}");
+        Assert.True(comments.Comments.Count > 5);
+        Assert.NotEmpty((await _client.GetCommentsAsync(comments.Next, Token)).Comments);
+        var replies = await _client.GetCommentsAsync(comments.Comments.First(c => c.Replies != null).Replies, Token);
+        Log($"ответов {replies.Comments.Count}, продолжение: {replies.Next != null}");
+        Assert.NotEmpty(replies.Comments);
+    }
+
+    [Fact]
+    public async Task Channel_and_playlist_are_read()
+    {
+        var channel = await _client.GetChannelAsync(Channel, Token);
+        Log($"{channel.Title} | {channel.Details} | {channel.Picture}");
+        Log(channel.Items);
+        Assert.True(channel.Items.Items.Count > 10);
+        Assert.NotEmpty((await _client.GetMoreAsync(channel.Items.Next, Token)).Items);
+
+        var playlists = await _client.GetChannelPlaylistsAsync(Channel, Token);
+        Log(playlists.Items);
+        var first = playlists.Items.Items.First(item => item.Kind == FeedItemKind.Playlist);
+        var playlist = await _client.GetPlaylistAsync(first.Id, Token);
+        Log($"{playlist.Title} | {playlist.Details} | {first.Badge}");
+        Assert.NotEmpty(playlist.Items.Items);
+
+        var uploads = await _client.GetPlaylistAsync("UU" + Channel[2..], Token); // все видео канала: заведомо длиннее одной части
+        Assert.Equal(100, uploads.Items.Items.Count);
+        Assert.NotEmpty((await _client.GetMoreAsync(uploads.Items.Next, Token)).Items);
+    }
+
+    [Fact]
+    public async Task Search_finds_channels_playlists_and_suggestions()
+    {
+        var items = (await _client.SearchAsync("marques brownlee", null, Token)).Items;
+        Assert.Contains(items, item => item.Kind == FeedItemKind.Channel && item.Id == Channel && item.Picture.StartsWith("https://"));
+        var suggestions = await _client.SuggestAsync("windows ph", Token);
+        Log(string.Join(", ", suggestions));
+        Assert.Contains("windows phone", suggestions);
+    }
+
+    /// <summary>То же, что будет, когда YouTube переименует поле из нашего списка: ответ придёт целиком, но видео из него достать нужно.</summary>
+    [Fact]
+    public async Task Whole_answers_are_understood_too()
+    {
+        var http = new HttpClient(new WithoutMask(new HttpClientHandler { UseCookies = false, AutomaticDecompression = System.Net.DecompressionMethods.GZip }));
+        var client = new YouTubeClient(http, new YouTubeSession(), "ru", "RU");
+        var search = await client.SearchAsync("windows phone", null, Token);
+        Log(search);
+        Assert.True(search.Items.Count > 5 && search.Next != null);
+        var page = await client.GetPageAsync("dQw4w9WgXcQ", Token);
+        Log(page.Related);
+        Assert.True(page.Related.Items.Count > 5 && page.Comments != null && page.Title != "");
+        var channel = await client.GetChannelAsync(Channel, Token);
+        Log(channel.Items);
+        Assert.True(channel.Items.Items.Count > 10 && channel.Items.Next != null);
+        Assert.NotEmpty((await client.GetCommentsAsync(page.Comments, Token)).Comments);
+    }
+
+    sealed class WithoutMask(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
+        {
+            request.Headers.Remove("X-Goog-FieldMask");
+            return base.SendAsync(request, cancellation);
+        }
     }
 }

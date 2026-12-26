@@ -3,9 +3,18 @@ using System.Collections.Generic;
 
 namespace Strizh.YouTube
 {
-    /// <summary>Видео в списке.</summary>
-    public sealed class VideoItem
+    public enum FeedItemKind
     {
+        Video,
+        Playlist,
+        Channel,
+    }
+
+    /// <summary>Строка списка: видео, плейлист или канал.</summary>
+    public sealed class FeedItem
+    {
+        public FeedItemKind Kind { get; internal set; }
+
         public string Id { get; internal set; }
 
         public string Title { get; internal set; }
@@ -14,119 +23,185 @@ namespace Strizh.YouTube
 
         public string ChannelId { get; internal set; }
 
-        /// <summary>Просмотры и когда вышло, на языке запроса.</summary>
+        /// <summary>Просмотры и когда вышло, на языке запроса. У канала — число подписчиков.</summary>
         public string Details { get; internal set; }
 
-        /// <summary>Длина, например «12:05»; у эфира — подпись вместо неё.</summary>
-        public string Length { get; internal set; }
+        /// <summary>Подпись на картинке: длина «12:05», у эфира — слово вместо неё, у плейлиста — сколько в нём видео.</summary>
+        public string Badge { get; internal set; }
 
-        /// <summary>Картинка 320×180. JPEG, поэтому телефон покажет её сам.</summary>
-        public string Picture
+        /// <summary>Картинка в JPEG, поэтому телефон покажет её сам.</summary>
+        public string Picture { get; internal set; }
+
+        internal static string PictureOf(string video)
         {
-            get { return "https://i.ytimg.com/vi/" + Id + "/mqdefault.jpg"; }
+            return "https://i.ytimg.com/vi/" + video + "/mqdefault.jpg";
         }
     }
 
-    /// <summary>Часть списка видео.</summary>
+    /// <summary>Часть списка.</summary>
     public sealed class Feed
     {
-        public IReadOnlyList<VideoItem> Items { get; internal set; }
+        public IReadOnlyList<FeedItem> Items { get; internal set; }
 
         /// <summary>Чем запросить продолжение; null, если это конец.</summary>
         public string Next { get; internal set; }
     }
 
     /// <summary>
-    /// Достаёт видео из ответов YouTube. Сейчас карточек две: в поиске старая, в ленте и у похожих новая. Реклама, Shorts и всё
-    /// незнакомое пропускаются.
+    /// Достаёт карточки из ответов YouTube. Карточки ищутся во всём ответе, а не по точному месту: сами они меняются редко, а то, во
+    /// что они завёрнуты, — часто. Реклама, полки с Shorts и всё незнакомое пропускаются.
     /// </summary>
     internal static class FeedReader
     {
-        private const string TextFields = "(simpleText,runs(text,navigationEndpoint.browseEndpoint.browseId))";
+        /// <summary>Поля текста.</summary>
+        public const string Text = "(simpleText,runs(text,navigationEndpoint.browseEndpoint.browseId))";
 
-        /// <summary>Поля старой карточки: остальное сервер не пришлёт, и ответ станет меньше в десятки раз.</summary>
-        public const string OldCard = "videoRenderer(videoId,title" + TextFields + ",ownerText" + TextFields + ",lengthText" + TextFields
-            + ",publishedTimeText" + TextFields + ",shortViewCountText" + TextFields + ",viewCountText" + TextFields + ")";
+        /// <summary>Поля всех видов продолжения.</summary>
+        public const string Next = "continuationItemRenderer(continuationEndpoint.continuationCommand.token,button.buttonRenderer.command.continuationCommand.token),"
+            + "continuationItemViewModel.continuationCommand.innertubeCommand.continuationCommand.token";
 
-        /// <summary>Поля новой карточки.</summary>
-        public const string NewCard = "lockupViewModel(contentId,contentType,"
-            + "contentImage.thumbnailViewModel.overlays.thumbnailBottomOverlayViewModel.badges.thumbnailBadgeViewModel.text,"
+        /// <summary>Поля карточек: остальное сервер не пришлёт, и ответ станет меньше в десятки раз.</summary>
+        public const string Cards = "lockupViewModel(contentId,contentType,contentImage("
+            + "thumbnailViewModel(image.sources.url,overlays.thumbnailBottomOverlayViewModel.badges.thumbnailBadgeViewModel.text),"
+            + "collectionThumbnailViewModel.primaryThumbnail.thumbnailViewModel(image.sources.url,overlays.thumbnailOverlayBadgeViewModel.thumbnailBadges.thumbnailBadgeViewModel.text)),"
             + "metadata.lockupMetadataViewModel(title.content,metadata.contentMetadataViewModel.metadataRows.metadataParts.text"
-            + "(content,commandRuns.onTap.innertubeCommand.browseEndpoint.browseId)))";
+            + "(content,commandRuns.onTap.innertubeCommand.browseEndpoint.browseId))),"
+            + "videoRenderer(videoId,title" + Text + ",ownerText" + Text + ",lengthText" + Text + ",publishedTimeText" + Text + ",shortViewCountText" + Text + ",viewCountText" + Text + ")";
 
-        public const string Continuation = "continuationItemRenderer.continuationEndpoint.continuationCommand.token";
+        public const string ChannelCard = "channelRenderer(channelId,title" + Text + ",videoCountText" + Text + ",thumbnail.thumbnails.url)";
 
-        /// <param name="items">Список, в котором лежат карточки и продолжение.</param>
-        public static Feed Read(params Json[] items)
+        // Если сервер прислал ответ целиком, в этих местах лежат чужие карточки.
+        private static readonly HashSet<string> Skipped = new HashSet<string>
         {
-            var videos = new List<VideoItem>();
-            var known = new HashSet<string>();
+            "adSlotRenderer", "richSectionRenderer", "reelShelfRenderer", "gridShelfViewModel", "engagementPanels", "playerOverlays", "header", "topbar", "sidebar", "chipCloudRenderer",
+            "feedFilterChipBarRenderer",
+        };
+
+        public static Feed Read(Json answer)
+        {
+            var items = new List<FeedItem>();
             string next = null;
-            foreach (var list in items)
-                foreach (var item in list.Items)
-                {
-                    next = item["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"].Text ?? next;
-                    var card = item["richItemRenderer"]["content"];
-                    if (!card.Exists)
-                        card = item;
-                    var video = card["lockupViewModel"].Exists ? ReadNew(card["lockupViewModel"]) : card["videoRenderer"].Exists ? ReadOld(card["videoRenderer"]) : null;
-                    if (video != null && known.Add(video.Id))
-                        videos.Add(video);
-                }
-            return new Feed { Items = videos, Next = next };
+            Collect(answer, items, new HashSet<string>(), ref next);
+            return new Feed { Items = items, Next = next };
         }
 
-        private static VideoItem ReadNew(Json card)
+        private static void Collect(Json place, List<FeedItem> items, HashSet<string> known, ref string next)
+        {
+            foreach (var field in place.Fields)
+            {
+                FeedItem item = null;
+                switch (field.Key)
+                {
+                    case "lockupViewModel":
+                        item = ReadCard(field.Value);
+                        break;
+                    case "videoRenderer":
+                        item = ReadOldCard(field.Value);
+                        break;
+                    case "channelRenderer":
+                        item = ReadChannel(field.Value);
+                        break;
+                    case "continuationItemRenderer":
+                    case "continuationItemViewModel":
+                        next = field.Value.Find("token").Text ?? next;
+                        break;
+                    default:
+                        if (!Skipped.Contains(field.Key))
+                            Collect(field.Value, items, known, ref next);
+                        break;
+                }
+                if (item != null && known.Add(item.Kind + item.Id))
+                    items.Add(item);
+            }
+            foreach (var part in place.Items)
+                Collect(part, items, known, ref next);
+        }
+
+        private static FeedItem ReadCard(Json card)
         {
             var type = card["contentType"].Text;
+            var isVideo = type == "LOCKUP_CONTENT_TYPE_VIDEO";
             var data = card["metadata"]["lockupMetadataViewModel"];
-            var video = new VideoItem { Id = card["contentId"].Text, Title = data["title"]["content"].Text };
-            if (type != "LOCKUP_CONTENT_TYPE_VIDEO" || video.Id == null || video.Title == null)
-                return null; // плейлист, канал или пустая карточка
-            foreach (var overlay in card["contentImage"]["thumbnailViewModel"]["overlays"].Items)
-                foreach (var badge in overlay["thumbnailBottomOverlayViewModel"]["badges"].Items)
-                    video.Length = badge["thumbnailBadgeViewModel"]["text"].Text ?? video.Length;
+            var item = new FeedItem
+            {
+                Kind = isVideo ? FeedItemKind.Video : FeedItemKind.Playlist,
+                Id = card["contentId"].Text,
+                Title = data["title"]["content"].Text,
+            };
+            if ((!isVideo && type != "LOCKUP_CONTENT_TYPE_PLAYLIST" && type != "LOCKUP_CONTENT_TYPE_SHOW") || item.Id == null || item.Title == null)
+                return null; // чего-то нового показать мы не сумеем
+            if (item.Id.StartsWith("RD", StringComparison.Ordinal))
+                return null; // «джем»: он составляется на ходу, и страницы у него нет
+            var picture = card["contentImage"];
+            item.Picture = isVideo ? FeedItem.PictureOf(item.Id) : picture.Find("url").Text;
+            foreach (var overlay in picture.Find("overlays").Items)
+                item.Badge = overlay.Find("text").Text ?? item.Badge;
 
-            // Первая строка — канал, вторая — просмотры и дата. На странице самого канала первой строки нет.
+            // У видео первая строка — канал, вторая — просмотры и дата; на странице самого канала первой строки нет. У плейлиста нужна
+            // только первая: дальше идут видео из него и ссылка «Посмотреть весь плейлист».
             var details = new List<string>();
             var rows = data["metadata"]["contentMetadataViewModel"]["metadataRows"].Items;
-            for (var i = 0; i < rows.Count; i++)
+            for (var i = 0; i < Math.Min(rows.Count, isVideo ? 2 : 1); i++)
                 foreach (var part in rows[i]["metadataParts"].Items)
                 {
                     var text = part["text"]["content"].Text;
                     if (string.IsNullOrEmpty(text))
                         continue;
-                    if (i == 0 && rows.Count > 1 && video.Author == null)
+                    var link = part.Find("browseId").Text;
+                    if (i == 0 && item.Author == null && (isVideo ? rows.Count > 1 : link != null))
                     {
-                        video.Author = text;
-                        video.ChannelId = part["text"]["commandRuns"][0]["onTap"]["innertubeCommand"]["browseEndpoint"]["browseId"].Text;
+                        item.Author = text;
+                        item.ChannelId = link;
                     }
                     else
                         details.Add(text);
                 }
-            video.Details = string.Join(" · ", details);
-            return video;
+            item.Details = string.Join(" · ", details);
+            return item;
         }
 
-        private static VideoItem ReadOld(Json card)
+        private static FeedItem ReadOldCard(Json card)
         {
-            var video = new VideoItem
+            var item = new FeedItem
             {
                 Id = card["videoId"].Text,
                 Title = TextOf(card["title"]),
                 Author = TextOf(card["ownerText"]),
-                ChannelId = card["ownerText"]["runs"][0]["navigationEndpoint"]["browseEndpoint"]["browseId"].Text,
-                Length = TextOf(card["lengthText"]),
+                ChannelId = card["ownerText"].Find("browseId").Text,
+                Badge = TextOf(card["lengthText"]),
             };
-            if (video.Id == null || video.Title == null)
+            if (item.Id == null || item.Title == null)
                 return null;
+            item.Picture = FeedItem.PictureOf(item.Id);
             var views = TextOf(card["shortViewCountText"]) ?? TextOf(card["viewCountText"]);
             var date = TextOf(card["publishedTimeText"]);
-            video.Details = views != null && date != null ? views + " · " + date : views ?? date;
-            return video;
+            item.Details = views != null && date != null ? views + " · " + date : views ?? date;
+            return item;
         }
 
-        private static string TextOf(Json text)
+        private static FeedItem ReadChannel(Json card)
+        {
+            var id = card["channelId"].Text;
+            var title = TextOf(card["title"]);
+            return id == null || title == null ? null : new FeedItem
+            {
+                Kind = FeedItemKind.Channel,
+                Id = id,
+                ChannelId = id,
+                Title = title,
+                Details = TextOf(card["videoCountText"]), // так YouTube называет поле с числом подписчиков
+                Picture = LastPicture(card["thumbnail"]["thumbnails"]),
+            };
+        }
+
+        /// <summary>Самая большая из картинок: YouTube перечисляет их по возрастанию.</summary>
+        public static string LastPicture(Json pictures)
+        {
+            var url = pictures[pictures.Items.Count - 1]["url"].Text;
+            return url != null && url.StartsWith("//", StringComparison.Ordinal) ? "https:" + url : url;
+        }
+
+        public static string TextOf(Json text)
         {
             if (text["simpleText"].Text != null)
                 return text["simpleText"].Text;

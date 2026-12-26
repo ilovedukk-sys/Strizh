@@ -1,5 +1,6 @@
 using System.Net;
 using Strizh.Google;
+using Strizh.YouTube;
 
 namespace Strizh.Tests;
 
@@ -107,5 +108,70 @@ public class GoogleTests
         var account = Create(new FakeServer((_, _) => throw new HttpRequestException("нет сети")), "REFRESH");
         await account.SignOutAsync(Token);
         Assert.False(account.IsSignedIn);
+    }
+
+    /// <summary>Действия в аккаунте: какой запрос уходит и что из ответа берётся. Вид запросов — из документации YouTube Data API.</summary>
+    [Fact]
+    public async Task Account_actions_send_documented_requests()
+    {
+        var server = new FakeServer((request, _) => (request.Method.Method, request.RequestUri!.AbsolutePath) switch
+        {
+            ("POST", "/token") => Access(),
+            ("GET", "/youtube/v3/videos/getRating") => FakeServer.Text("""{"items":[{"videoId":"V","rating":"like"}]}"""),
+            ("GET", "/youtube/v3/subscriptions") => FakeServer.Text("""{"items":[{"id":"SUB"}]}"""),
+            ("POST", "/youtube/v3/subscriptions") => FakeServer.Text("""{"id":"NEW"}"""),
+            ("GET", "/youtube/v3/playlistItems") => FakeServer.Text("""{"items":[{"id":"I1"},{"id":"I2"}]}"""),
+            _ => new(HttpStatusCode.NoContent) { Content = new StringContent("") },
+        });
+        var account = Create(server, "REFRESH");
+        Assert.Equal(Rating.Like, await account.GetRatingAsync("V", Token));
+        await account.RateAsync("V", Rating.Dislike, Token);
+        await account.RateAsync("V", Rating.None, Token);
+        Assert.Equal("SUB", await account.FindSubscriptionAsync("UC1", Token));
+        Assert.Equal("NEW", await account.SubscribeAsync("UC1", Token));
+        await account.UnsubscribeAsync("SUB", Token);
+        await account.AddToPlaylistAsync("PL", "V", Token);
+        await account.RemoveFromPlaylistAsync("PL", "V", Token);
+        Assert.Equal([
+            "GET videos/getRating?id=V ", "POST videos/rate?id=V&rating=dislike ", "POST videos/rate?id=V&rating=none ",
+            "GET subscriptions?part=id&mine=true&fields=items/id&forChannelId=UC1 ",
+            """POST subscriptions?part=snippet&fields=id {"snippet":{"resourceId":{"kind":"youtube#channel","channelId":"UC1"}}}""", "DELETE subscriptions?id=SUB ",
+            """POST playlistItems?part=snippet&fields=id {"snippet":{"playlistId":"PL","resourceId":{"kind":"youtube#video","videoId":"V"}}}""",
+            "GET playlistItems?part=id&maxResults=50&fields=items/id&playlistId=PL&videoId=V ", "DELETE playlistItems?id=I1 ", "DELETE playlistItems?id=I2 "],
+            server.Requests.Skip(1).Select(r => r.Request.Method + " " + r.Request.RequestUri!.PathAndQuery.Replace("/youtube/v3/", "") + " " + r.Body));
+    }
+
+    [Fact]
+    public async Task Liked_videos_and_playlists_are_read()
+    {
+        var account = Create(new FakeServer((request, _) => request.RequestUri!.AbsolutePath switch
+        {
+            "/token" => Access(),
+            "/youtube/v3/videos" => FakeServer.Text("""{"nextPageToken":"P2","items":[{"id":"V1","snippet":{"title":"Видео","channelId":"UC1","channelTitle":"Автор"}}]}"""),
+            "/youtube/v3/playlists" => FakeServer.Text("""{"items":[{"id":"PL1","snippet":{"title":"Мой","thumbnails":{"medium":{"url":"https://i.ytimg.com/1.jpg"}}},"contentDetails":{"itemCount":7}}]}"""),
+            _ => FakeServer.Text("""{"items":[{"snippet":{"title":"Private video","resourceId":{"videoId":"V2"}}},{"snippet":{"title":"Есть","resourceId":{"videoId":"V3"},"videoOwnerChannelId":"UC3","videoOwnerChannelTitle":"Кто-то"}}]}"""),
+        }), "REFRESH");
+        var liked = await account.GetLikedAsync(null, Token);
+        Assert.Equal(("V1", "Видео", "Автор", "UC1", "https://i.ytimg.com/vi/V1/mqdefault.jpg", "P2"),
+            (liked.Items[0].Id, liked.Items[0].Title, liked.Items[0].Author, liked.Items[0].ChannelId, liked.Items[0].Picture, liked.Next));
+        var playlist = Assert.Single((await account.GetPlaylistsAsync(null, Token)).Items);
+        Assert.Equal((FeedItemKind.Playlist, "PL1", "Мой", "7"), (playlist.Kind, playlist.Id, playlist.Title, playlist.Badge));
+        Assert.Equal("V3", Assert.Single((await account.GetPlaylistAsync("PL1", null, Token)).Items).Id); // удалённое видео не показывается
+    }
+
+    /// <summary>Google иногда отзывает часовой доступ раньше срока. Один раз его стоит обновить, но не до бесконечности.</summary>
+    [Fact]
+    public async Task Early_expiration_is_survived_once()
+    {
+        var tokens = 0;
+        var good = 2;
+        var server = new FakeServer((request, _) => request.Method == HttpMethod.Post ? Access("A" + ++tokens)
+            : request.Headers.GetValues("Authorization").Single() == "Bearer A" + good ? FakeServer.Text("""{"items":[]}""")
+            : FakeServer.Text("""{"error":{"code":401,"message":"Invalid Credentials","errors":[{"reason":"authError"}]}}""", HttpStatusCode.Unauthorized));
+        var account = Create(server, "REFRESH");
+        await account.GetLikedAsync(null, Token);
+        good = 0;
+        await Assert.ThrowsAsync<GoogleException>(() => account.GetLikedAsync(null, Token));
+        Assert.Equal(3, tokens);
     }
 }

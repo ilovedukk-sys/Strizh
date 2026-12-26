@@ -50,6 +50,30 @@ namespace Strizh
             get { return (IReadOnlyList<Json>)(_value as List<Json>) ?? NoItems; }
         }
 
+        /// <summary>Поля объекта в том порядке, в каком они пришли.</summary>
+        internal IEnumerable<KeyValuePair<string, Json>> Fields
+        {
+            get { return (IEnumerable<KeyValuePair<string, Json>>)(_value as Dictionary<string, Json>) ?? new KeyValuePair<string, Json>[0]; }
+        }
+
+        /// <summary>Первое поле с таким именем на любой глубине. Где именно YouTube его держит, часто меняется.</summary>
+        internal Json Find(string name)
+        {
+            foreach (var field in Fields)
+            {
+                var found = field.Key == name ? field.Value : field.Value.Find(name);
+                if (found.Exists)
+                    return found;
+            }
+            foreach (var item in Items)
+            {
+                var found = item.Find(name);
+                if (found.Exists)
+                    return found;
+            }
+            return Missing;
+        }
+
         public bool Exists
         {
             get { return _value != null; }

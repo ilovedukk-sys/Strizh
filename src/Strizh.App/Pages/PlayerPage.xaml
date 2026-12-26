@@ -2,6 +2,7 @@
     x:Class="Strizh.App.PlayerPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Strizh.App"
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
     SizeChanged="OnSizeChanged">
 
@@ -15,6 +16,9 @@
             <MediaElement x:Name="Player" AutoPlay="True" AreTransportControlsEnabled="False" MediaOpened="OnOpened" MediaFailed="OnFailed"
                           MediaEnded="OnEnded" CurrentStateChanged="OnStateChanged" />
             <ProgressRing x:Name="Ring" Width="60" Height="60" Foreground="White" IsHitTestVisible="False" />
+            <Border x:Name="ErrorPanel" Background="#D0000000" Padding="19" Visibility="Collapsed">
+                <TextBlock x:Name="ErrorText" FontSize="17" TextWrapping="Wrap" Foreground="White" VerticalAlignment="Center" />
+            </Border>
             <Grid x:Name="Controls" VerticalAlignment="Bottom" Background="#A0000000" RequestedTheme="Dark" Tapped="OnControlsTapped">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -30,25 +34,102 @@
             </Grid>
         </Grid>
 
-        <ScrollViewer x:Name="Panel" Grid.Row="1">
-            <StackPanel Margin="19,12,19,24">
-                <TextBlock x:Name="TitleText" FontSize="22" TextWrapping="Wrap" />
-                <TextBlock x:Name="AuthorText" FontSize="17" Foreground="{ThemeResource PhoneMidBrush}" Margin="0,2,0,8" />
-                <TextBlock x:Name="ErrorText" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneAccentBrush}" Visibility="Collapsed" />
+        <Pivot x:Name="Panel" Grid.Row="1" HeaderTemplate="{StaticResource SmallHeader}">
+            <PivotItem Header="описание" Margin="19,0,19,0">
+                <ScrollViewer>
+                    <StackPanel Margin="0,0,0,24">
+                        <TextBlock x:Name="TitleText" FontSize="22" TextWrapping="Wrap" />
+                        <TextBlock x:Name="ViewsText" FontSize="15" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" Margin="0,2,0,8" />
+                        <Grid Background="Transparent" Tapped="OnChannelTapped">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <local:RemoteImage x:Name="ChannelPicture" Width="44" Height="44" />
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                <TextBlock x:Name="AuthorText" FontSize="18" TextTrimming="CharacterEllipsis" />
+                                <TextBlock x:Name="SubscribersText" FontSize="15" Foreground="{ThemeResource PhoneMidBrush}" />
+                            </StackPanel>
+                        </Grid>
+                        <StackPanel x:Name="Marks" Orientation="Horizontal" Visibility="Collapsed">
+                            <ToggleButton x:Name="LikeButton" Click="OnLikeClicked" MinWidth="64" Margin="0,0,12,0">
+                                <SymbolIcon Symbol="Like" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="DislikeButton" Click="OnDislikeClicked" MinWidth="64" Margin="0,0,12,0">
+                                <SymbolIcon Symbol="Dislike" />
+                            </ToggleButton>
+                            <Button x:Name="SaveButton" Content="в плейлист" Click="OnSaveClicked" />
+                        </StackPanel>
+                        <TextBlock x:Name="MarkNote" FontSize="16" TextWrapping="Wrap" Foreground="{ThemeResource PhoneAccentBrush}" />
+                        <TextBlock x:Name="DescriptionText" FontSize="17" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,10,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </PivotItem>
+            <PivotItem Header="похожие" Margin="19,0,0,0">
+                <ListView x:Name="RelatedList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnRelatedClicked"
+                          ItemTemplate="{StaticResource CardRow}" ItemContainerStyle="{StaticResource WideRow}" />
+            </PivotItem>
+            <PivotItem Header="комментарии" Margin="19,0,0,0">
                 <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition />
-                        <ColumnDefinition Width="8" />
-                        <ColumnDefinition />
-                        <ColumnDefinition Width="8" />
-                        <ColumnDefinition />
-                    </Grid.ColumnDefinitions>
-                    <Button Tag="360" Content="360p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
-                    <Button Grid.Column="2" Tag="480" Content="480p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
-                    <Button Grid.Column="4" Tag="720" Content="720p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition />
+                    </Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,19,8">
+                        <ProgressBar x:Name="CommentProgress" IsIndeterminate="True" Visibility="Collapsed" />
+                        <TextBlock x:Name="CommentNote" FontSize="16" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
+                    </StackPanel>
+                    <ListView x:Name="CommentList" Grid.Row="1" SelectionMode="None" ItemContainerStyle="{StaticResource WideRow}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,19,16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition />
+                                    </Grid.ColumnDefinitions>
+                                    <local:RemoteImage Address="{Binding Picture}" Width="36" Height="36" VerticalAlignment="Top" Margin="0,3,0,0" />
+                                    <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                        <TextBlock Text="{Binding Author}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Text}" FontSize="17" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Details}" FontSize="14" Foreground="{ThemeResource PhoneMidBrush}" />
+                                        <ItemsControl ItemsSource="{Binding Answers}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,10,0,0">
+                                                        <TextBlock Text="{Binding Author}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Text}" FontSize="16" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding Details}" FontSize="14" Foreground="{ThemeResource PhoneMidBrush}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding More}" FontSize="16" Foreground="{ThemeResource PhoneAccentBrush}" Margin="0,4,0,0" Tapped="OnAnswersTapped" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
                 </Grid>
-                <TextBlock x:Name="StatsText" FontSize="16" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,0" />
-            </StackPanel>
-        </ScrollViewer>
+            </PivotItem>
+            <PivotItem Header="качество" Margin="19,0,19,0">
+                <ScrollViewer>
+                    <StackPanel Margin="0,0,0,24">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <Button Tag="360" Content="360p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
+                            <Button Grid.Column="2" Tag="480" Content="480p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
+                            <Button Grid.Column="4" Tag="720" Content="720p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
+                        </Grid>
+                        <TextBlock x:Name="StatsText" FontSize="16" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </PivotItem>
+        </Pivot>
     </Grid>
 </Page>

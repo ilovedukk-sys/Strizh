@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -12,17 +14,18 @@ namespace Strizh.YouTube
     public sealed class YouTubeClient
     {
         private const string Api = "https://www.youtube.com/youtubei/v1/";
-        private const string WebVersion = "2.20261222.00.00";
 
         // Слово gzip здесь не для красоты: без него сервер незнакомым программам ответ не сжимает.
         private const string UserAgent = "Mozilla/5.0 (Windows Phone 8.1; ARM; Trident/7.0) Strizh/0.1 gzip";
 
-        private const string GridFields = "(richItemRenderer.content(" + FeedReader.NewCard + "," + FeedReader.OldCard + ")," + FeedReader.Continuation + ")";
-        private const string HomeFields = "responseContext.visitorData,contents.twoColumnBrowseResultsRenderer.tabs.tabRenderer.content.richGridRenderer.contents" + GridFields
-            + ",onResponseReceivedActions.appendContinuationItemsAction.continuationItems" + GridFields;
-        private const string SectionFields = "(itemSectionRenderer.contents." + FeedReader.OldCard + "," + FeedReader.Continuation + ")";
-        private const string SearchFields = "responseContext.visitorData,contents.twoColumnSearchResultsRenderer.primaryContents.sectionListRenderer.contents" + SectionFields
-            + ",onResponseReceivedCommands.appendContinuationItemsAction.continuationItems" + SectionFields;
+        private const string Continued = "(richItemRenderer.content(" + FeedReader.Cards + ")," + FeedReader.Cards + "," + FeedReader.Next + ")";
+        private const string MoreFields = "onResponseReceivedActions.appendContinuationItemsAction.continuationItems" + Continued;
+        private const string HomeFields = "responseContext.visitorData,contents.twoColumnBrowseResultsRenderer.tabs.tabRenderer.content.richGridRenderer.contents(richItemRenderer.content("
+            + FeedReader.Cards + ")," + FeedReader.Next + ")," + MoreFields;
+        private const string Sections = "(itemSectionRenderer.contents(" + FeedReader.Cards + "," + FeedReader.ChannelCard + ")," + FeedReader.Next + ")";
+        private const string SearchFields = "responseContext.visitorData,contents.twoColumnSearchResultsRenderer.primaryContents.sectionListRenderer.contents" + Sections
+            + ",onResponseReceivedCommands.appendContinuationItemsAction.continuationItems" + Sections;
+        private const string RelatedFields = "onResponseReceivedEndpoints.appendContinuationItemsAction.continuationItems" + Continued;
         private const string PlayerFields = "playabilityStatus(status,reason),videoDetails(videoId,title,author,lengthSeconds,isLive),"
             + "playbackTracking(videostatsPlaybackUrl.baseUrl,videostatsWatchtimeUrl.baseUrl),streamingData.adaptiveFormats"
             + "(itag,url,mimeType,width,height,fps,bitrate,contentLength,lastModified,indexRange,audioTrack.audioIsDefault,isDrc)";
@@ -31,9 +34,13 @@ namespace Strizh.YouTube
         private readonly string _language;
         private readonly string _region;
         private volatile string _refused; // чьи ссылки не сработали в последний раз
+        private volatile YouTubeSettings _settings;
+        private readonly ConcurrentDictionary<string, bool> _unmasked = new ConcurrentDictionary<string, bool>(); // какие списки полей YouTube отверг
 
-        public YouTubeClient(HttpClient http, YouTubeSession session, string language, string region)
+        /// <param name="settings">null — вшитые в приложение.</param>
+        public YouTubeClient(HttpClient http, YouTubeSession session, string language, string region, YouTubeSettings settings = null)
         {
+            _settings = settings ?? YouTubeSettings.BuiltIn;
             _http = http;
             Session = session;
             _language = language;
@@ -42,41 +49,102 @@ namespace Strizh.YouTube
 
         public YouTubeSession Session { get; }
 
+        /// <summary>Чем представляться YouTube. Менять можно в любой момент.</summary>
+        public YouTubeSettings Settings
+        {
+            get { return _settings; }
+            set { _settings = value; }
+        }
+
         #region Списки
 
         /// <summary>Персональная лента. В новом сеансе она пустая, пока что-нибудь не посмотрят.</summary>
         /// <param name="next">Продолжение из прошлого ответа или null.</param>
         public async Task<Feed> GetHomeAsync(string next, CancellationToken cancellation)
         {
-            var answer = await AskAsync("browse", next == null ? "browseId" : "continuation", next ?? "FEwhat_to_watch", HomeFields, cancellation).ConfigureAwait(false);
-            var lists = new List<Json>();
-            foreach (var tab in answer["contents"]["twoColumnBrowseResultsRenderer"]["tabs"].Items)
-                lists.Add(tab["tabRenderer"]["content"]["richGridRenderer"]["contents"]);
-            foreach (var action in answer["onResponseReceivedActions"].Items)
-                lists.Add(action["appendContinuationItemsAction"]["continuationItems"]);
-            return FeedReader.Read(lists.ToArray());
+            return FeedReader.Read(await AskAsync("browse", next == null ? "browseId" : "continuation", next ?? "FEwhat_to_watch", null, HomeFields, cancellation).ConfigureAwait(false));
         }
 
+        /// <summary>Видео, каналы и плейлисты.</summary>
         public async Task<Feed> SearchAsync(string query, string next, CancellationToken cancellation)
         {
-            var answer = await AskAsync("search", next == null ? "query" : "continuation", next ?? query, SearchFields, cancellation).ConfigureAwait(false);
-            var sections = new List<Json> { answer["contents"]["twoColumnSearchResultsRenderer"]["primaryContents"]["sectionListRenderer"]["contents"] };
-            foreach (var command in answer["onResponseReceivedCommands"].Items)
-                sections.Add(command["appendContinuationItemsAction"]["continuationItems"]);
-            var lists = new List<Json>();
-            foreach (var section in sections)
-            {
-                lists.Add(section); // здесь продолжение
-                foreach (var part in section.Items)
-                    lists.Add(part["itemSectionRenderer"]["contents"]);
-            }
-            return FeedReader.Read(lists.ToArray());
+            return FeedReader.Read(await AskAsync("search", next == null ? "query" : "continuation", next ?? query, null, SearchFields, cancellation).ConfigureAwait(false));
         }
 
-        private async Task<Json> AskAsync(string method, string name, string value, string fields, CancellationToken cancellation)
+        /// <summary>Подсказки к недописанному запросу. Их отсутствие — не ошибка.</summary>
+        public async Task<IReadOnlyList<string>> SuggestAsync(string query, CancellationToken cancellation)
         {
-            var client = Json.Map("clientName", "WEB", "clientVersion", WebVersion, "hl", _language, "gl", _region, "visitorData", Session.Visitor);
-            var answer = await PostAsync(method, Json.Map("context", Json.Map("client", client), name, value), 1, WebVersion, UserAgent, fields, Session, cancellation).ConfigureAwait(false);
+            var result = new List<string>();
+            using (var request = new HttpRequestMessage(HttpMethod.Get, "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&oe=utf-8&hl=" + _language
+                + "&q=" + Uri.EscapeDataString(query)))
+            {
+                request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+                try
+                {
+                    using (var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false))
+                        if (response.IsSuccessStatusCode)
+                            foreach (var item in Json.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false))[1].Items)
+                                if (item.Text != null)
+                                    result.Add(item.Text);
+                }
+                catch (Exception e) when (e is HttpRequestException || e is System.IO.IOException || e is FormatException)
+                {
+                }
+            }
+            return result;
+        }
+
+        /// <summary>Видео канала, новые сверху.</summary>
+        public Task<ListPage> GetChannelAsync(string id, CancellationToken cancellation)
+        {
+            return GetListAsync(id, "EgZ2aWRlb3PyBgQKAjoA", cancellation);
+        }
+
+        public Task<ListPage> GetChannelPlaylistsAsync(string id, CancellationToken cancellation)
+        {
+            return GetListAsync(id, "EglwbGF5bGlzdHPyBgQKAkIA", cancellation);
+        }
+
+        public Task<ListPage> GetPlaylistAsync(string id, CancellationToken cancellation)
+        {
+            return GetListAsync("VL" + id, null, cancellation);
+        }
+
+        private async Task<ListPage> GetListAsync(string id, string tab, CancellationToken cancellation)
+        {
+            return ListPage.Read(await AskAsync("browse", "browseId", id, tab, ListPage.Mask, cancellation).ConfigureAwait(false));
+        }
+
+        /// <summary>Продолжение списка канала или плейлиста.</summary>
+        public async Task<Feed> GetMoreAsync(string next, CancellationToken cancellation)
+        {
+            return FeedReader.Read(await AskAsync("browse", "continuation", next, null, MoreFields, cancellation).ConfigureAwait(false));
+        }
+
+        /// <summary>Описание видео и похожие на него.</summary>
+        public async Task<VideoPage> GetPageAsync(string video, CancellationToken cancellation)
+        {
+            return VideoPage.Read(await AskAsync("next", "videoId", video, null, VideoPage.Mask, cancellation).ConfigureAwait(false));
+        }
+
+        /// <summary>Продолжение похожих.</summary>
+        public async Task<Feed> GetMoreRelatedAsync(string next, CancellationToken cancellation)
+        {
+            return FeedReader.Read(await AskAsync("next", "continuation", next, null, RelatedFields, cancellation).ConfigureAwait(false));
+        }
+
+        /// <param name="next">VideoPage.Comments, CommentPage.Next или Comment.Replies.</param>
+        public async Task<CommentPage> GetCommentsAsync(string next, CancellationToken cancellation)
+        {
+            return CommentPage.Read(await AskAsync("next", "continuation", next, null, CommentPage.Mask, cancellation).ConfigureAwait(false));
+        }
+
+        private async Task<Json> AskAsync(string method, string name, string value, string tab, string fields, CancellationToken cancellation)
+        {
+            var web = _settings.WebVersion;
+            var client = Json.Map("clientName", "WEB", "clientVersion", web, "hl", _language, "gl", _region, "visitorData", Session.Visitor);
+            var body = Json.Map("context", Json.Map("client", client), name, value, "params", tab);
+            var answer = await PostAsync(method, body, 1, web, UserAgent, fields, Session, cancellation).ConfigureAwait(false);
             Session.Visitor = Session.Visitor ?? answer["responseContext"]["visitorData"].Text;
             return answer;
         }
@@ -122,12 +190,13 @@ namespace Strizh.YouTube
             throw new YouTubeException(reason ?? "YouTube не дал ссылок на это видео");
         }
 
-        private static IEnumerable<PlayerClient> Order(string refused)
+        private IEnumerable<PlayerClient> Order(string refused)
         {
-            foreach (var client in PlayerClient.All)
+            var clients = _settings.Clients;
+            foreach (var client in clients)
                 if (client.Name != refused)
                     yield return client;
-            foreach (var client in PlayerClient.All)
+            foreach (var client in clients)
                 if (client.Name == refused)
                     yield return client;
         }
@@ -196,37 +265,49 @@ namespace Strizh.YouTube
 
         private async Task<string> CreateVisitorAsync(YouTubeSession session, CancellationToken cancellation)
         {
-            var client = Json.Map("clientName", "WEB", "clientVersion", WebVersion, "hl", _language, "gl", _region);
-            var answer = await PostAsync("visitor_id", Json.Map("context", Json.Map("client", client)), 1, WebVersion, UserAgent, "responseContext.visitorData", session, cancellation)
+            var web = _settings.WebVersion;
+            var client = Json.Map("clientName", "WEB", "clientVersion", web, "hl", _language, "gl", _region);
+            var answer = await PostAsync("visitor_id", Json.Map("context", Json.Map("client", client)), 1, web, UserAgent, "responseContext.visitorData", session, cancellation)
                 .ConfigureAwait(false);
             return answer["responseContext"]["visitorData"].Text;
         }
 
+        /// <param name="fields">
+        /// Какие поля нужны. Если хоть одного из них у YouTube больше нет, он отвечает 400 на весь запрос. Тогда ответ
+        /// запрашивается целиком: это в десятки раз больше данных, зато приложение продолжает работать.
+        /// </param>
         private async Task<Json> PostAsync(string method, object body, int client, string version, string userAgent, string fields, YouTubeSession session, CancellationToken cancellation)
         {
-            using (var request = new HttpRequestMessage(HttpMethod.Post, Api + method + "?prettyPrint=false"))
-            {
-                request.Content = new StringContent(Json.Write(body), Encoding.UTF8, "application/json");
-                request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
-                request.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", client.ToString());
-                request.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", version);
-                request.Headers.TryAddWithoutValidation("X-Goog-FieldMask", fields);
-                session.AddTo(request);
-                using (var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false))
+            var isMasked = !_unmasked.ContainsKey(fields);
+            for (; ; isMasked = false)
+                using (var request = new HttpRequestMessage(HttpMethod.Post, Api + method + "?prettyPrint=false"))
                 {
-                    session.ReadFrom(response);
-                    if (!response.IsSuccessStatusCode)
-                        throw new HttpRequestException("YouTube ответил " + (int)response.StatusCode + " на запрос " + method);
-                    try
+                    request.Content = new StringContent(Json.Write(body), Encoding.UTF8, "application/json");
+                    request.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+                    request.Headers.TryAddWithoutValidation("X-YouTube-Client-Name", client.ToString());
+                    request.Headers.TryAddWithoutValidation("X-YouTube-Client-Version", version);
+                    if (isMasked)
+                        request.Headers.TryAddWithoutValidation("X-Goog-FieldMask", fields);
+                    session.AddTo(request);
+                    using (var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false))
                     {
-                        return Json.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
-                    }
-                    catch (FormatException e)
-                    {
-                        throw new HttpRequestException("YouTube прислал непонятный ответ на запрос " + method, e);
+                        session.ReadFrom(response);
+                        if (response.StatusCode == HttpStatusCode.BadRequest && isMasked)
+                            continue;
+                        if (!response.IsSuccessStatusCode)
+                            throw new HttpRequestException("YouTube ответил " + (int)response.StatusCode + " на запрос " + method);
+                        if (!isMasked)
+                            _unmasked[fields] = true; // дело было в списке полей: больше его не посылаем
+                        try
+                        {
+                            return Json.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                        }
+                        catch (FormatException e)
+                        {
+                            throw new HttpRequestException("YouTube прислал непонятный ответ на запрос " + method, e);
+                        }
                     }
                 }
-            }
         }
     }
 }

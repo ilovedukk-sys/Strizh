@@ -41,15 +41,24 @@
     <Compile Include="Pages\MainPage.xaml.cs">
       <DependentUpon>MainPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Pages\ChannelPage.xaml.cs">
+      <DependentUpon>ChannelPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\PlaylistPage.xaml.cs">
+      <DependentUpon>PlaylistPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Pages\PlayerPage.xaml.cs">
       <DependentUpon>PlayerPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Controls\FeedTemplateSelector.cs" />
     <Compile Include="Controls\RemoteImage.cs" />
+    <Compile Include="Pages\CommentRow.cs" />
     <Compile Include="Pages\Measurements.cs" />
+    <Compile Include="Pages\Navigation.cs" />
     <Compile Include="Platform\PlayerSource.cs" />
     <Compile Include="Platform\SecretFile.cs" />
     <Compile Include="Platform\Services.cs" />
-    <Compile Include="Platform\VideoList.cs" />
+    <Compile Include="Platform\FeedList.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -58,6 +67,14 @@
       <SubType>Designer</SubType>
     </ApplicationDefinition>
     <Page Include="Pages\MainPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\ChannelPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\PlaylistPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
@@ -95,7 +112,7 @@
   </PropertyGroup>
   <Target Name="NumberManifest" BeforeTargets="_ValidatePresenceOfAppxManifestItems">
     <Copy SourceFiles="Package.appxmanifest" DestinationFiles="$(NumberedManifest)" />
-    <XmlPoke XmlInputPath="$(NumberedManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version" Value="0.1.1.$(BuildNumber)" />
+    <XmlPoke XmlInputPath="$(NumberedManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version" Value="0.2.0.$(BuildNumber)" />
     <ItemGroup>
       <AppxManifest Remove="@(AppxManifest)" />
       <AppxManifest Include="$(NumberedManifest)" />

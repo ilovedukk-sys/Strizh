@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Strizh.Tests" />
+    <!-- Тот же файл приложение берёт с GitHub, чтобы чинить мелкие поломки без переустановки. -->
+    <EmbeddedResource Include="..\..\config\clients.json" LogicalName="clients.json" />
   </ItemGroup>
 
 </Project>

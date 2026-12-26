@@ -1,4 +1,49 @@
 <Application
     x:Class="Strizh.App.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" />
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Strizh.App">
+
+    <Application.Resources>
+        <Style x:Key="WideRow" TargetType="ListViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+
+        <DataTemplate x:Key="SmallHeader">
+            <TextBlock Text="{Binding}" FontSize="24" Margin="0,8,0,4" />
+        </DataTemplate>
+
+        <!-- Видео и плейлист. -->
+        <DataTemplate x:Key="CardRow">
+            <Grid Margin="0,0,0,16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="160" />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <Grid Width="160" Height="90" VerticalAlignment="Top" Background="#40808080">
+                    <local:RemoteImage Address="{Binding Picture}" Width="160" Height="90" />
+                    <Border Background="#C0000000" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="5,1,5,2">
+                        <TextBlock Text="{Binding Badge}" FontSize="14" Foreground="White" />
+                    </Border>
+                </Grid>
+                <StackPanel Grid.Column="1" Margin="12,-4,0,0">
+                    <TextBlock Text="{Binding Title}" FontSize="18" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Author}" FontSize="15" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource PhoneMidBrush}" />
+                    <TextBlock Text="{Binding Details}" FontSize="15" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource PhoneMidBrush}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="ChannelRow">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                <local:RemoteImage Address="{Binding Picture}" Width="56" Height="56" />
+                <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
+                    <TextBlock Text="{Binding Title}" FontSize="20" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Details}" FontSize="15" Foreground="{ThemeResource PhoneMidBrush}" />
+                </StackPanel>
+            </StackPanel>
+        </DataTemplate>
+
+        <local:FeedTemplateSelector x:Key="FeedRow" Card="{StaticResource CardRow}" Channel="{StaticResource ChannelRow}" />
+    </Application.Resources>
+</Application>

@@ -27,16 +27,16 @@ public class YouTubeTests
     static YouTubeClient Create(FakeServer server, YouTubeSession? session = null) => new(new HttpClient(server), session ?? new YouTubeSession(), "ru", "RU");
 
     [Fact]
-    public async Task Home_skips_everything_except_videos()
+    public async Task Home_skips_ads_shelves_and_mixes()
     {
-        var playlist = NewCard.Replace("video000001", "PL1").Replace("CONTENT_TYPE_VIDEO", "CONTENT_TYPE_PLAYLIST");
+        var mix = NewCard.Replace("video000001", "RD1").Replace("CONTENT_TYPE_VIDEO", "CONTENT_TYPE_PLAYLIST");
         var server = new FakeServer((_, _) => FakeServer.Text("""{"responseContext":{"visitorData":"VISITOR"},"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"richGridRenderer":{"contents":["""
-            + string.Join(",", NewCard, """{"richItemRenderer":{"content":{}}}""", """{"richSectionRenderer":{}}""", playlist, NewCard, Next) + "]}}}}]}}}"));
+            + string.Join(",", NewCard, """{"richItemRenderer":{"content":{}}}""", """{"richSectionRenderer":{}}""", mix, NewCard, Next) + "]}}}}]}}}"));
         var client = Create(server);
         var feed = await client.GetHomeAsync(null, Token);
         var video = Assert.Single(feed.Items); // повтор той же карточки тоже лишний
         Assert.Equal(("video000001", "Название", "Канал", "UC1", "28:01", "3 млн просмотров · 1 месяц назад"),
-            (video.Id, video.Title, video.Author, video.ChannelId, video.Length, video.Details));
+            (video.Id, video.Title, video.Author, video.ChannelId, video.Badge, video.Details));
         Assert.Equal("NEXT", feed.Next);
         Assert.Equal("VISITOR", client.Session.Visitor);
 
@@ -66,7 +66,7 @@ public class YouTubeTests
         var feed = await client.SearchAsync("запрос", null, Token);
         var video = Assert.Single(feed.Items);
         Assert.Equal(("video000002", "Старая карточка", "Автор", "UC2", "11:28", "5 просмотров · вчера"),
-            (video.Id, video.Title, video.Author, video.ChannelId, video.Length, video.Details));
+            (video.Id, video.Title, video.Author, video.ChannelId, video.Badge, video.Details));
         Assert.Equal("NEXT", feed.Next);
     }
 
@@ -80,6 +80,54 @@ public class YouTubeTests
     [Fact]
     public async Task Html_instead_of_json_is_a_network_error() =>
         await Assert.ThrowsAsync<HttpRequestException>(() => Create(new FakeServer((_, _) => FakeServer.Text("<html>"))).GetHomeAsync(null, Token));
+
+    /// <summary>YouTube отвечает 400 на весь запрос, если в списке полей есть хоть одно, которого у него больше нет.</summary>
+    [Fact]
+    public async Task Refused_mask_is_dropped()
+    {
+        var server = new FakeServer((request, _) => request.Headers.Contains("X-Goog-FieldMask") ? new(HttpStatusCode.BadRequest)
+            : FakeServer.Text("{\"contents\":[" + NewCard + ",{\"adSlotRenderer\":[" + OldCard + "]},{\"richSectionRenderer\":[" + OldCard + "]}],\"header\":" + OldCard + "}"));
+        var client = Create(server);
+        Assert.Single((await client.GetHomeAsync(null, Token)).Items); // в полном ответе есть и реклама, и полки: они не нужны
+        Assert.Single((await client.GetHomeAsync(null, Token)).Items);
+        Assert.Equal(3, server.Requests.Count); // со второго раза лишнего запроса нет
+        await client.SearchAsync("запрос", null, Token);
+        Assert.Equal(5, server.Requests.Count); // а у поиска свой список, и он, может быть, ещё годится
+    }
+
+    [Fact]
+    public async Task Request_that_is_wrong_itself_is_reported()
+    {
+        var server = new FakeServer((_, _) => new(HttpStatusCode.BadRequest));
+        var client = Create(server);
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetHomeAsync("устарело", Token));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetHomeAsync("устарело", Token));
+        Assert.All(new[] { 0, 2 }, i => Assert.True(server.Requests[i].Request.Headers.Contains("X-Goog-FieldMask"))); // список полей ни при чём
+    }
+
+    [Fact]
+    public async Task Channels_and_playlists_are_found_too()
+    {
+        var client = Create(new FakeServer((_, _) => FakeServer.Text("""
+            {"contents":[{"channelRenderer":{"channelId":"UC3","title":{"simpleText":"Канал"},"videoCountText":{"simpleText":"21 млн подписчиков"},"thumbnail":{"thumbnails":[{"url":"//yt3/s"},{"url":"//yt3/l"}]}}},
+            {"lockupViewModel":{"contentId":"PL1","contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST","contentImage":{"collectionThumbnailViewModel":{"primaryThumbnail":{"thumbnailViewModel":{
+            "image":{"sources":[{"url":"https://i.ytimg.com/1.jpg"}]},"overlays":[{"thumbnailOverlayBadgeViewModel":{"thumbnailBadges":[{"thumbnailBadgeViewModel":{"text":"85 видео"}}]}},{}]}}}},
+            "metadata":{"lockupMetadataViewModel":{"title":{"content":"Плейлист"},"metadata":{"contentMetadataViewModel":{"metadataRows":[
+            {"metadataParts":[{"text":{"content":"Автор","commandRuns":[{"onTap":{"innertubeCommand":{"browseEndpoint":{"browseId":"UC1"}}}}]}},{"text":{"content":"Плейлист"}}]},{},{"metadataParts":[{"text":{"content":"Посмотреть весь плейлист"}}]}]}}}}}},CARD]}
+            """.Replace("CARD", OldCard))));
+        var items = (await client.SearchAsync("запрос", null, Token)).Items;
+        Assert.Equal([FeedItemKind.Channel, FeedItemKind.Playlist, FeedItemKind.Video], items.Select(item => item.Kind));
+        Assert.Equal(("UC3", "Канал", "21 млн подписчиков", "https://yt3/l"), (items[0].Id, items[0].Title, items[0].Details, items[0].Picture));
+        Assert.Equal(("PL1", "Плейлист", "Автор", "Плейлист", "85 видео", "https://i.ytimg.com/1.jpg"), (items[1].Id, items[1].Title, items[1].Author, items[1].Details, items[1].Badge, items[1].Picture));
+    }
+
+    [Fact]
+    public async Task Suggestions_are_optional()
+    {
+        var client = Create(new FakeServer((request, _) => request.RequestUri!.Query.Contains("q=%D0%B0") ? FakeServer.Text("""["а",["а1","а2"],[],{}]""") : throw new HttpRequestException("нет сети")));
+        Assert.Equal(["а1", "а2"], await client.SuggestAsync("а", Token));
+        Assert.Empty(await client.SuggestAsync("б", Token));
+    }
 
     #region Видео
 

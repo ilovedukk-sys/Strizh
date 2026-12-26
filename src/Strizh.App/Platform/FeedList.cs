@@ -9,8 +9,8 @@ using Windows.UI.Xaml.Data;
 
 namespace Strizh.App
 {
-    /// <summary>Список видео, который сам догружается при прокрутке.</summary>
-    internal sealed class VideoList : ObservableCollection<VideoItem>, ISupportIncrementalLoading
+    /// <summary>Список, который сам догружается при прокрутке.</summary>
+    internal sealed class FeedList : ObservableCollection<FeedItem>, ISupportIncrementalLoading
     {
         private readonly HashSet<string> _known = new HashSet<string>();
         private readonly Func<string, Task<Feed>> _load;
@@ -19,7 +19,7 @@ namespace Strizh.App
 
         /// <param name="first">Уже загруженная первая часть.</param>
         /// <param name="load">Загружает продолжение.</param>
-        public VideoList(Feed first, Func<string, Task<Feed>> load)
+        public FeedList(Feed first, Func<string, Task<Feed>> load)
         {
             _load = load;
             Add(first);
@@ -58,10 +58,10 @@ namespace Strizh.App
         private uint Add(Feed feed)
         {
             var count = 0u;
-            foreach (var video in feed.Items)
-                if (_known.Add(video.Id))
+            foreach (var item in feed.Items)
+                if (_known.Add(item.Kind + item.Id))
                 {
-                    Add(video);
+                    Add(item);
                     count++;
                 }
             _next = feed.Items.Count == 0 ? null : feed.Next;

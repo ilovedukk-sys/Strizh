@@ -1,7 +1,7 @@
 using System;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using Strizh.Google;
 using Strizh.YouTube;
 using Windows.Graphics.Display;
 using Windows.System;
@@ -20,6 +20,8 @@ namespace Strizh.App
     /// <summary>Показывает видео и меряет, как телефон с ним справляется.</summary>
     public sealed partial class PlayerPage : Page
     {
+        private const int CommentTab = 2;
+
         private static readonly TimeSpan ControlsShown = TimeSpan.FromSeconds(4);
 
         // Пока палец ведёт ползунок, место меняется десятки раз в секунду. Перематывать стоит, когда он остановился.
@@ -36,6 +38,8 @@ namespace Strizh.App
         private readonly Measurements _measurements = new Measurements();
         private string _id;
         private Video _video;
+        private VideoPage _page;
+        private Rating _rating;
         private VideoStreams _streams;
         private PlayerSource _source;
         private WatchReporter _reporter;
@@ -61,7 +65,8 @@ namespace Strizh.App
             _display.RequestActive(); // иначе экран погаснет посреди видео
             _touched = DateTime.UtcNow;
             _timer.Start();
-            await OpenAsync(TimeSpan.Zero);
+            Panel.SelectionChanged += OnPanelChanged;
+            await Task.WhenAll(OpenAsync(TimeSpan.Zero), LoadPageAsync());
         }
 
         protected override async void OnNavigatedFrom(NavigationEventArgs e)
@@ -85,7 +90,7 @@ namespace Strizh.App
             Close();
             _error = null;
             _position = _start = start;
-            ErrorText.Visibility = Visibility.Collapsed;
+            ErrorPanel.Visibility = Visibility.Collapsed;
             Ring.IsActive = true;
             _measurements.Open();
             VideoStreams streams = null;
@@ -93,11 +98,10 @@ namespace Strizh.App
             {
                 if (_video == null)
                 {
-                    _video = await Services.YouTube.OpenAsync(_id, null, _closed.Token);
+                    _video = await FindAsync();
                     _measurements.Answered();
                     _reporter = new WatchReporter(Services.YouTube, _video);
                     TitleText.Text = _video.Title;
-                    AuthorText.Text = _video.Author;
                 }
                 streams = new VideoStreams(Services.Http, Services.YouTube, _video, _height);
                 await streams.OpenAsync(_closed.Token);
@@ -120,6 +124,21 @@ namespace Strizh.App
                 if (opening == _opening && !_closed.IsCancellationRequested)
                     ShowError(e);
             }
+        }
+
+        private async Task<Video> FindAsync()
+        {
+            try
+            {
+                return await Services.YouTube.OpenAsync(_id, null, _closed.Token);
+            }
+            catch (YouTubeException)
+            {
+                // Может быть, YouTube закрыл прежних клиентов, а в репозитории уже лежат новые.
+                if (!await Services.RefreshSettingsAsync(true))
+                    throw;
+            }
+            return await Services.YouTube.OpenAsync(_id, null, _closed.Token);
         }
 
         private void Close()
@@ -168,8 +187,8 @@ namespace Strizh.App
         private void ShowError(Exception e)
         {
             Ring.IsActive = false;
-            ErrorText.Text = MainPage.Explain(e) + "\nНажмите на кадр, чтобы повторить с того же места.";
-            ErrorText.Visibility = Visibility.Visible;
+            ErrorText.Text = Navigation.Explain(e) + "\nНажмите на кадр, чтобы повторить с того же места.";
+            ErrorPanel.Visibility = Visibility.Visible;
             _error = e;
         }
 
@@ -179,7 +198,7 @@ namespace Strizh.App
 
         private async void OnPictureTapped(object sender, TappedRoutedEventArgs e)
         {
-            if (ErrorText.Visibility == Visibility.Visible)
+            if (ErrorPanel.Visibility == Visibility.Visible)
             {
                 _video = _error is YouTubeException ? null : _video;
                 await OpenAsync(_position);
@@ -255,6 +274,167 @@ namespace Strizh.App
                 await StatusBar.GetForCurrentView().HideAsync();
             else
                 await StatusBar.GetForCurrentView().ShowAsync();
+        }
+
+        #endregion
+
+        #region Под видео
+
+        /// <summary>Описание и похожие. Видео их не ждёт, а их ошибка ему не мешает.</summary>
+        private async Task LoadPageAsync()
+        {
+            try
+            {
+                var page = await Services.YouTube.GetPageAsync(_id, _closed.Token);
+                _page = page;
+                TitleText.Text = page.Title.Length == 0 ? TitleText.Text : page.Title;
+                ViewsText.Text = Join(page.Views, page.Date, page.Likes == null ? null : "нравится: " + page.Likes);
+                AuthorText.Text = page.ChannelTitle;
+                SubscribersText.Text = page.Subscribers ?? "";
+                ChannelPicture.Address = page.ChannelPicture;
+                DescriptionText.Text = page.Description;
+                RelatedList.ItemsSource = new FeedList(page.Related, next => Services.YouTube.GetMoreRelatedAsync(next, CancellationToken.None));
+                await LoadCommentsAsync();
+            }
+            catch (Exception e)
+            {
+                if (!_closed.IsCancellationRequested)
+                    DescriptionText.Text = "Описание не загрузилось. " + Navigation.Explain(e);
+            }
+            await LoadMarksAsync();
+        }
+
+        private static string Join(params string[] parts)
+        {
+            var result = "";
+            foreach (var part in parts)
+                if (!string.IsNullOrEmpty(part))
+                    result += (result.Length == 0 ? "" : " · ") + part;
+            return result;
+        }
+
+        private void OnChannelTapped(object sender, TappedRoutedEventArgs e)
+        {
+            Navigation.OpenChannel(Frame, _page?.ChannelId);
+        }
+
+        private void OnRelatedClicked(object sender, ItemClickEventArgs e)
+        {
+            Navigation.Open(Frame, (FeedItem)e.ClickedItem);
+        }
+
+        private async void OnPanelChanged(object sender, SelectionChangedEventArgs e)
+        {
+            await LoadCommentsAsync();
+        }
+
+        // Комментарии нужны не всем, поэтому загружаются, только когда их открыли.
+        private async Task LoadCommentsAsync()
+        {
+            if (Panel.SelectedIndex != CommentTab || _page == null || CommentList.Items.Count > 0)
+                return;
+            if (_page.Comments == null)
+            {
+                CommentNote.Text = "Комментарии к этому видео отключены.";
+                return;
+            }
+            await Navigation.RunAsync(CommentProgress, CommentNote, async () =>
+            {
+                var comments = await Services.YouTube.GetCommentsAsync(_page.Comments, _closed.Token);
+                CommentList.ItemsSource = new CommentList(comments);
+                CommentNote.Text = comments.Comments.Count == 0 ? "Комментариев пока нет." : comments.Count ?? "";
+            });
+        }
+
+        private async void OnAnswersTapped(object sender, TappedRoutedEventArgs e)
+        {
+            await ((CommentRow)((FrameworkElement)sender).DataContext).LoadAnswersAsync();
+        }
+
+        #endregion
+
+        #region Отметки
+
+        private async Task LoadMarksAsync()
+        {
+            if (!Services.IsSignedIn || _closed.IsCancellationRequested)
+                return;
+            try
+            {
+                _rating = await Services.Google.GetRatingAsync(_id, _closed.Token);
+                ShowRating();
+                Marks.Visibility = Visibility.Visible;
+            }
+            catch (Exception)
+            {
+                // Без кнопок видео смотреть можно, а причину покажет вкладка «моё».
+            }
+        }
+
+        private void ShowRating()
+        {
+            LikeButton.IsChecked = _rating == Rating.Like;
+            DislikeButton.IsChecked = _rating == Rating.Dislike;
+        }
+
+        private async void OnLikeClicked(object sender, RoutedEventArgs e)
+        {
+            await RateAsync(_rating == Rating.Like ? Rating.None : Rating.Like);
+        }
+
+        private async void OnDislikeClicked(object sender, RoutedEventArgs e)
+        {
+            await RateAsync(_rating == Rating.Dislike ? Rating.None : Rating.Dislike);
+        }
+
+        private async Task RateAsync(Rating rating)
+        {
+            LikeButton.IsEnabled = DislikeButton.IsEnabled = false;
+            await MarkAsync(async () =>
+            {
+                await Services.Google.RateAsync(_id, rating, CancellationToken.None);
+                _rating = rating;
+            });
+            ShowRating(); // если не вышло, кнопки вернутся в прежний вид
+            LikeButton.IsEnabled = DislikeButton.IsEnabled = true;
+        }
+
+        private async void OnSaveClicked(object sender, RoutedEventArgs e)
+        {
+            await MarkAsync(async () =>
+            {
+                var playlists = await Services.Google.GetPlaylistsAsync(null, _closed.Token);
+                if (playlists.Items.Count == 0)
+                {
+                    MarkNote.Text = "Своих плейлистов в аккаунте нет: создайте их на сайте YouTube.";
+                    return;
+                }
+                var menu = new MenuFlyout();
+                foreach (var playlist in playlists.Items)
+                {
+                    var item = new MenuFlyoutItem { Text = playlist.Title };
+                    item.Click += async (s, a) => await MarkAsync(async () =>
+                    {
+                        await Services.Google.AddToPlaylistAsync(playlist.Id, _id, CancellationToken.None);
+                        MarkNote.Text = "Добавлено в «" + playlist.Title + "».";
+                    });
+                    menu.Items.Add(item);
+                }
+                menu.ShowAt(SaveButton);
+            });
+        }
+
+        private async Task MarkAsync(Func<Task> action)
+        {
+            MarkNote.Text = "";
+            try
+            {
+                await action();
+            }
+            catch (Exception e)
+            {
+                MarkNote.Text = Navigation.Explain(e);
+            }
         }
 
         #endregion

@@ -73,7 +73,7 @@ namespace Strizh
             {
                 return (await youtube.GetPageAsync(video, cancellation).ConfigureAwait(false)).Related;
             }
-            catch (HttpRequestException)
+            catch (Exception e) when (e is HttpRequestException || e is YouTubeException)
             {
                 return new Feed { Items = new FeedItem[0] }; // хватит и остальных
             }

@@ -105,6 +105,16 @@ public class YouTubeTests
         Assert.All(new[] { 0, 2 }, i => Assert.True(server.Requests[i].Request.Headers.Contains("X-Goog-FieldMask"))); // список полей ни при чём
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    public async Task Blocked_address_is_explained_and_not_retried(HttpStatusCode status)
+    {
+        var server = new FakeServer((_, _) => FakeServer.Text("<html><title>Sorry...", status));
+        Assert.Contains("смените сеть", (await Assert.ThrowsAsync<YouTubeException>(() => Create(server).GetHomeAsync(null, Token))).Message);
+        Assert.Single(server.Requests);
+    }
+
     [Fact]
     public async Task Channels_and_playlists_are_found_too()
     {

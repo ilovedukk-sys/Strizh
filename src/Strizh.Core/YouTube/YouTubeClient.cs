@@ -294,6 +294,9 @@ namespace Strizh.YouTube
                         session.ReadFrom(response);
                         if (response.StatusCode == HttpStatusCode.BadRequest && isMasked)
                             continue;
+                        // Так Google отвечает адресам, с которых идёт слишком много запросов. Повторять сразу — делать только хуже.
+                        if (response.StatusCode == HttpStatusCode.Forbidden || (int)response.StatusCode == 429)
+                            throw new YouTubeException("YouTube временно не отвечает на запросы с вашего адреса. Подождите немного или смените сеть.");
                         if (!response.IsSuccessStatusCode)
                             throw new HttpRequestException("YouTube ответил " + (int)response.StatusCode + " на запрос " + method);
                         if (!isMasked)

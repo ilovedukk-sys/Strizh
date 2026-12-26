@@ -1,0 +1,3 @@
+[submodule "golub"]
+	path = golub
+	url = https://github.com/ilovedukk-sys/Golub

@@ -7,7 +7,8 @@ namespace Strizh.YouTube
     {
         internal const string Mask = "contents.twoColumnWatchNextResults(results.results.contents("
             + "videoPrimaryInfoRenderer(title" + FeedReader.Text + ",viewCount.videoViewCountRenderer.viewCount" + FeedReader.Text + ",dateText" + FeedReader.Text
-            + ",videoActions.menuRenderer.topLevelButtons.segmentedLikeDislikeButtonViewModel.likeCountEntity.likeCountIfIndifferent.content),"
+            + ",videoActions.menuRenderer.topLevelButtons.segmentedLikeDislikeButtonViewModel(likeCountEntity.likeCountIfIndifferent.content,"
+            + "likeButtonViewModel.likeButtonViewModel.toggleButtonViewModel.toggleButtonViewModel.defaultButtonViewModel.buttonViewModel.title)),"
             + "videoSecondaryInfoRenderer(owner.videoOwnerRenderer(title" + FeedReader.Text + ",subscriberCountText" + FeedReader.Text + ",thumbnail.thumbnails.url),attributedDescription.content),"
             + "itemSectionRenderer(sectionIdentifier,contents(" + FeedReader.Next + "))),secondaryResults.secondaryResults.results(" + FeedReader.Cards + "," + FeedReader.Next + "))";
 
@@ -47,7 +48,7 @@ namespace Strizh.YouTube
                 Title = FeedReader.TextOf(about["title"]) ?? "",
                 Views = FeedReader.TextOf(about["viewCount"]["videoViewCountRenderer"]["viewCount"]),
                 Date = FeedReader.TextOf(about["dateText"]),
-                Likes = about["videoActions"].Find("likeCountIfIndifferent")["content"].Text,
+                Likes = ReadLikes(about["videoActions"]),
                 Description = more["attributedDescription"]["content"].Text ?? "",
                 ChannelId = owner["title"].Find("browseId").Text,
                 ChannelTitle = FeedReader.TextOf(owner["title"]) ?? "",
@@ -59,6 +60,16 @@ namespace Strizh.YouTube
                 if (section["itemSectionRenderer"]["sectionIdentifier"].Text == "comment-item-section")
                     result.Comments = section.Find("token").Text;
             return result;
+        }
+
+        // Число то лежит отдельно, то есть только в надписи на кнопке. Если автор его скрыл, на кнопке написано «Нравится».
+        private static string ReadLikes(Json actions)
+        {
+            var count = actions.Find("likeCountIfIndifferent")["content"].Text ?? actions.Find("likeButtonViewModel").Find("title").Text ?? "";
+            foreach (var letter in count)
+                if (letter >= '0' && letter <= '9')
+                    return count;
+            return null;
         }
     }
 

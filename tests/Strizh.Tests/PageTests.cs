@@ -31,6 +31,18 @@ public class PageTests
         Assert.Equal(("V2", "MORE", "COMMENTS"), (Assert.Single(page.Related.Items).Id, page.Related.Next, page.Comments));
     }
 
+    /// <summary>С 28 декабря 2026 года числа отдельно нет, оно осталось только на кнопке.</summary>
+    [Theory]
+    [InlineData("19 млн", "19 млн")]
+    [InlineData("Нравится", null)] // автор скрыл число
+    public async Task Likes_are_taken_from_the_button(string title, string? expected)
+    {
+        var button = """{"likeCountEntity":{"key":"unset"},"likeButtonViewModel":{"likeButtonViewModel":{"toggleButtonViewModel":{"toggleButtonViewModel":{"defaultButtonViewModel":{"buttonViewModel":{"title":"#"}}}}}}}""".Replace("#", title);
+        var answer = VideoAnswer.Replace("CARD", Card("V2")).Replace("""{"likeCountEntity":{"likeCountIfIndifferent":{"content":"19 млн"}}}""", button);
+        Assert.Contains("unset", answer);
+        Assert.Equal(expected, (await Create(_ => answer).GetPageAsync("V1", Token)).Likes);
+    }
+
     [Fact]
     public async Task Empty_video_page_is_not_an_error()
     {

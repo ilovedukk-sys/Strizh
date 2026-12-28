@@ -26,6 +26,7 @@ namespace Strizh.Media
         private readonly HttpClient _http;
         private readonly Func<MediaFormat, CancellationToken, Task<MediaFormat>> _renew;
         private readonly Func<int, TimeSpan> _pause;
+        private readonly SpeedMeter _meter;
         private readonly Queue<MediaPacket> _packets = new Queue<MediaPacket>();
         private MediaFormat _format;
         private Segment[] _segments;
@@ -36,16 +37,16 @@ namespace Strizh.Media
         private bool _isDisposed;
         private long _bytes; // в очереди
         private TimeSpan _bufferedUntil;
-        private long _loadedBytes;
-        private TimeSpan _loadTime;
 
         /// <param name="renew">Даёт новую ссылку взамен той, что не работает.</param>
+        /// <param name="meter">Куда записывать скорость загрузки; один на все дорожки и видео.</param>
         /// <param name="pause">Сколько ждать после неудачи с этим номером; null — обычные паузы.</param>
-        public TrackReader(HttpClient http, MediaFormat format, Func<MediaFormat, CancellationToken, Task<MediaFormat>> renew, Func<int, TimeSpan> pause = null)
+        public TrackReader(HttpClient http, MediaFormat format, Func<MediaFormat, CancellationToken, Task<MediaFormat>> renew, SpeedMeter meter = null, Func<int, TimeSpan> pause = null)
         {
             _http = http;
             _format = format;
             _renew = renew;
+            _meter = meter ?? new SpeedMeter(0);
             _pause = pause ?? (failure => TimeSpan.FromSeconds(Math.Min(8, 1 << Math.Min(failure, 3))));
         }
 
@@ -74,16 +75,6 @@ namespace Strizh.Media
 
         /// <summary>Сколько раз загрузка срывалась из-за сети.</summary>
         public int Failures { get; private set; }
-
-        /// <summary>Скорость загрузки в байтах в секунду, без пауз между кусками.</summary>
-        public double Speed
-        {
-            get
-            {
-                lock (_lock)
-                    return _loadTime > TimeSpan.Zero ? _loadedBytes / _loadTime.TotalSeconds : 0;
-            }
-        }
 
         /// <summary>Загружает начало файла. Кадры пойдут после Seek.</summary>
         public async Task OpenAsync(CancellationToken cancellation)
@@ -294,11 +285,7 @@ namespace Strizh.Media
                 {
                     var watch = Stopwatch.StartNew();
                     var data = await RangeLoader.LoadAsync(_http, format, segment.Offset, segment.Size, cancellation).ConfigureAwait(false);
-                    lock (_lock)
-                    {
-                        _loadedBytes += data.Length;
-                        _loadTime += watch.Elapsed;
-                    }
+                    _meter.Add(data.Length, watch.Elapsed);
                     return data;
                 }
                 catch (LinkRefusedException e)

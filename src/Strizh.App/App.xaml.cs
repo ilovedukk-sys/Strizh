@@ -47,7 +47,14 @@ namespace Strizh.App
         private void OnBackPressed(object sender, BackPressedEventArgs e)
         {
             var frame = Window.Current.Content as Frame;
-            if (e.Handled || frame == null || !frame.CanGoBack)
+            if (e.Handled || frame == null)
+                return;
+            if ((frame.Content as IBackHandler)?.OnBack() == true)
+            {
+                e.Handled = true;
+                return;
+            }
+            if (!frame.CanGoBack)
                 return;
             frame.GoBack();
             e.Handled = true;

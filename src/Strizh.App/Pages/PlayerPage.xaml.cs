@@ -1,8 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using Strizh.Google;
+using Strizh.Media;
 using Strizh.YouTube;
+using Windows.ApplicationModel;
+using Windows.Devices.Sensors;
+using Windows.Globalization;
 using Windows.Graphics.Display;
 using Windows.System;
 using Windows.System.Display;
@@ -17,65 +21,92 @@ using Windows.UI.Xaml.Navigation;
 
 namespace Strizh.App
 {
-    /// <summary>Показывает видео и меряет, как телефон с ним справляется.</summary>
-    public sealed partial class PlayerPage : Page
+    /// <summary>Показывает видео. То, что под ним, — в PlayerPage.About.cs.</summary>
+    public sealed partial class PlayerPage : Page, IBackHandler
     {
-        private const int CommentTab = 2;
+        private const DisplayOrientations Lying = DisplayOrientations.Landscape | DisplayOrientations.LandscapeFlipped;
 
         private static readonly TimeSpan ControlsShown = TimeSpan.FromSeconds(4);
+        private static readonly TimeSpan Jump = TimeSpan.FromSeconds(10);
 
         // Пока палец ведёт ползунок, место меняется десятки раз в секунду. Перематывать стоит, когда он остановился.
         private static readonly TimeSpan SeekDelay = TimeSpan.FromMilliseconds(400);
 
-        // Качество и вид потока, которые подошли, остаются и для следующих видео.
-        private static int _height = 480;
+        // Столько ждём, что видео пойдёт с нового места, прежде чем считать, что телефон так не умеет.
+        private static readonly TimeSpan SeekLimit = TimeSpan.FromSeconds(10);
+
+        // Одну заминку простим, но если загрузка не успевает столько времени подряд, качество пора снизить.
+        private static readonly TimeSpan StarveLimit = TimeSpan.FromSeconds(3);
+
+        private static readonly SpeedMeter Network = new SpeedMeter(Preferences.Speed);
+
+        // Вид потока, который подошёл, остаётся и для следующих видео.
         private static PlayerMode _mode;
+        private static bool _isExact = true;
+        private static string _refusals = ""; // какие виды потока телефон не принял и почему
 
         private readonly DisplayRequest _display = new DisplayRequest();
         private readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private readonly DispatcherTimer _seeking = new DispatcherTimer { Interval = SeekDelay };
+        private readonly DispatcherTimer _captionTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         private readonly CancellationTokenSource _closed = new CancellationTokenSource();
         private readonly Measurements _measurements = new Measurements();
+        private readonly SimpleOrientationSensor _sensor = SimpleOrientationSensor.GetDefault(); // null, если датчика нет
         private string _id;
         private Video _video;
-        private VideoPage _page;
-        private Rating _rating;
         private VideoStreams _streams;
         private PlayerSource _source;
         private WatchReporter _reporter;
+        private Captions _captions;
         private Exception _error;
         private TimeSpan _position; // последнее известное место: после ошибки проигрыватель его забывает
         private TimeSpan _start; // откуда начать, когда видео откроется
+        private DateTime? _soughtAt; // когда попросили перемотать; null, если видео уже идёт с нового места
         private DateTime _touched;
-        private bool _isMovingLine;
-        private static string _refusals = ""; // какие виды потока телефон не принял и почему
+        private int _side; // нынешнее качество
         private int _opening;
+        private bool _isMovingLine;
+        private bool _isEnded;
+        private bool _startsPaused;
+        private bool _isFullScreenForced;
 
         public PlayerPage()
         {
             InitializeComponent();
             _timer.Tick += OnTick;
             _seeking.Tick += OnSeek;
+            _captionTimer.Tick += OnCaptionTick;
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             _id = (string)e.Parameter;
-            DisplayInformation.AutoRotationPreferences = DisplayOrientations.Portrait | DisplayOrientations.Landscape | DisplayOrientations.LandscapeFlipped;
+            Rotate(DisplayOrientations.Portrait | Lying);
             _display.RequestActive(); // иначе экран погаснет посреди видео
             _touched = DateTime.UtcNow;
             _timer.Start();
             Panel.SelectionChanged += OnPanelChanged;
+            Application.Current.Suspending += OnSuspending;
+            Application.Current.Resuming += OnResuming;
+            if (_sensor != null)
+                _sensor.OrientationChanged += OnPhoneTurned;
+            ShowQuality();
             await Task.WhenAll(OpenAsync(TimeSpan.Zero), LoadPageAsync());
         }
 
         protected override async void OnNavigatedFrom(NavigationEventArgs e)
         {
+            Application.Current.Suspending -= OnSuspending;
+            Application.Current.Resuming -= OnResuming;
+            if (_sensor != null)
+                _sensor.OrientationChanged -= OnPhoneTurned;
             _closed.Cancel();
             _timer.Stop();
             _seeking.Stop();
+            _captionTimer.Stop();
             Close();
             _display.RequestRelease();
+            Preferences.Speed = Network.Speed;
             await StatusBar.GetForCurrentView().ShowAsync();
             if (_reporter != null)
                 await _reporter.FinishAsync();
@@ -83,12 +114,14 @@ namespace Strizh.App
 
         #region Открытие
 
-        /// <summary>Открывает видео заново: в первый раз, в другом качестве или после ошибки.</summary>
+        /// <summary>Открывает видео заново: в первый раз, в другом качестве, после ошибки или возвращения в приложение.</summary>
         private async Task OpenAsync(TimeSpan start)
         {
             var opening = ++_opening;
             Close();
             _error = null;
+            _isEnded = false;
+            _soughtAt = null;
             _position = _start = start;
             ErrorPanel.Visibility = Visibility.Collapsed;
             Ring.IsActive = true;
@@ -102,8 +135,13 @@ namespace Strizh.App
                     _measurements.Answered();
                     _reporter = new WatchReporter(Services.YouTube, _video);
                     TitleText.Text = _video.Title;
+                    var ignored = LoadCaptionsAsync(Preferences.CaptionLanguage);
                 }
-                streams = new VideoStreams(Services.Http, Services.YouTube, _video, _height);
+                if (Preferences.Quality != 0)
+                    _side = Preferences.Quality;
+                else if (_side == 0)
+                    _side = Quality.Choose(_video, Network.Speed, Preferences.ScreenSide);
+                streams = new VideoStreams(Services.Http, Services.YouTube, _video, _side, Network);
                 await streams.OpenAsync(_closed.Token);
                 if (opening != _opening || _closed.IsCancellationRequested)
                 {
@@ -111,10 +149,12 @@ namespace Strizh.App
                     return;
                 }
                 _streams = streams;
-                _source = new PlayerSource(streams, _mode);
+                _source = new PlayerSource(streams, _mode) { IsExact = _isExact };
                 _source.Failed += OnSourceFailed;
                 _isMovingLine = true; // новая длина может подвинуть ползунок, но это не перемотка
                 Line.Maximum = Math.Max(1, streams.Length.TotalSeconds);
+                BufferBar.Maximum = Line.Maximum;
+                Line.Value = start.TotalSeconds;
                 _isMovingLine = false;
                 Player.SetMediaStreamSource(_source.Source);
             }
@@ -154,8 +194,11 @@ namespace Strizh.App
         {
             _measurements.Opened();
             if (_start > TimeSpan.Zero)
-                Player.Position = _start;
+                Seek(_start);
             _start = TimeSpan.Zero;
+            if (_startsPaused)
+                Player.Pause();
+            _startsPaused = false;
         }
 
         // Приходит из фонового потока.
@@ -192,6 +235,96 @@ namespace Strizh.App
             _error = e;
         }
 
+        // Свёрнутое приложение система замораживает, и соединения с проигрывателем этого не переживают.
+        private void OnSuspending(object sender, SuspendingEventArgs e)
+        {
+            _startsPaused = Player.CurrentState == MediaElementState.Paused;
+            Preferences.Speed = Network.Speed;
+            Close();
+        }
+
+        private async void OnResuming(object sender, object e)
+        {
+            if (_error == null)
+                await OpenAsync(_isEnded ? TimeSpan.Zero : _position);
+        }
+
+        #endregion
+
+        #region Перемотка
+
+        private void Seek(TimeSpan position)
+        {
+            if (_source == null)
+                return;
+            _isEnded = false;
+            _measurements.Seek();
+            _source.IsExact = _isExact;
+            _soughtAt = DateTime.UtcNow;
+            Player.Position = _position = position;
+        }
+
+        /// <summary>Ждёт, что после перемотки видео действительно пошло. Если нет, хотя всё загружено, перематывает грубее.</summary>
+        private void CheckSeek()
+        {
+            var time = DateTime.UtcNow - _soughtAt.Value;
+            var shown = Player.Position;
+            if (Player.CurrentState == MediaElementState.Playing && shown > _position && shown - _position < SeekLimit + SeekLimit)
+            {
+                _soughtAt = null;
+                _measurements.Sought(time);
+            }
+            else if (Player.CurrentState == MediaElementState.Paused)
+                _soughtAt = null; // на паузе видео и не должно идти
+            else if (time > SeekLimit && _source.Waiting == TimeSpan.Zero)
+            {
+                _soughtAt = null;
+                if (!_isExact)
+                    return;
+                _isExact = false;
+                Seek(_position);
+            }
+        }
+
+        private void JumpBy(TimeSpan time)
+        {
+            if (_streams == null)
+                return;
+            _touched = DateTime.UtcNow;
+            // Не от места видео, а от ползунка: тогда три нажатия подряд — это полминуты.
+            Line.Value = Math.Max(0, Math.Min(Line.Maximum, Line.Value + time.TotalSeconds));
+        }
+
+        private void OnBackClicked(object sender, RoutedEventArgs e)
+        {
+            JumpBy(-Jump);
+        }
+
+        private void OnForwardClicked(object sender, RoutedEventArgs e)
+        {
+            JumpBy(Jump);
+        }
+
+        private void OnLineMoved(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            if (_isMovingLine)
+                return; // это не палец, а само видео
+            _touched = DateTime.UtcNow;
+            ShowTime();
+            _seeking.Stop();
+            _seeking.Start();
+        }
+
+        private async void OnSeek(object sender, object e)
+        {
+            _seeking.Stop();
+            var place = TimeSpan.FromSeconds(Line.Value);
+            if (_isEnded && _streams != null)
+                await OpenAsync(place); // досмотренное видео проигрыватель перематывать не хочет
+            else
+                Seek(place);
+        }
+
         #endregion
 
         #region Управление
@@ -204,9 +337,27 @@ namespace Strizh.App
                 await OpenAsync(_position);
                 return;
             }
-            var isShown = Controls.Visibility == Visibility.Visible;
-            Controls.Visibility = isShown ? Visibility.Collapsed : Visibility.Visible;
+            ShowControls(Controls.Visibility == Visibility.Collapsed);
+        }
+
+        /// <summary>Двойное нажатие слева и справа перематывает, а посередине открывает на весь экран.</summary>
+        private void OnPictureDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+        {
+            var place = e.GetPosition(Picture).X / Picture.ActualWidth;
+            ShowControls(true);
+            if (place < 0.35)
+                JumpBy(-Jump);
+            else if (place > 0.65)
+                JumpBy(Jump);
+            else
+                ToggleFullScreen();
+        }
+
+        private void ShowControls(bool isShown)
+        {
             _touched = DateTime.UtcNow;
+            Controls.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;
+            PlaceCaptions();
         }
 
         private void OnControlsTapped(object sender, TappedRoutedEventArgs e)
@@ -215,44 +366,30 @@ namespace Strizh.App
             _touched = DateTime.UtcNow;
         }
 
-        private void OnPlayClicked(object sender, RoutedEventArgs e)
+        // Быстрые нажатия на кнопки — не двойное нажатие на кадр.
+        private void OnControlsDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+        }
+
+        private async void OnPlayClicked(object sender, RoutedEventArgs e)
         {
             _touched = DateTime.UtcNow;
-            if (Player.CurrentState == MediaElementState.Playing || Player.CurrentState == MediaElementState.Buffering)
+            if (_isEnded)
+                await OpenAsync(TimeSpan.Zero);
+            else if (Player.CurrentState == MediaElementState.Playing || Player.CurrentState == MediaElementState.Buffering)
                 Player.Pause();
             else
                 Player.Play();
         }
 
-        private async void OnQualityClicked(object sender, RoutedEventArgs e)
-        {
-            _height = int.Parse((string)((Button)sender).Tag);
-            if (_video != null)
-                await OpenAsync(_position);
-        }
-
-        private void OnLineMoved(object sender, RangeBaseValueChangedEventArgs e)
-        {
-            if (_isMovingLine)
-                return; // это не палец, а само видео
-            _touched = DateTime.UtcNow;
-            _seeking.Stop();
-            _seeking.Start();
-        }
-
-        private void OnSeek(object sender, object e)
-        {
-            _seeking.Stop();
-            if (_streams == null)
-                return;
-            _measurements.Seek();
-            Player.Position = _position = TimeSpan.FromSeconds(Line.Value);
-        }
-
         private void OnEnded(object sender, RoutedEventArgs e)
         {
+            _isEnded = true;
+            _soughtAt = null;
             _measurements.Stop();
-            Controls.Visibility = Visibility.Visible;
+            PlayIcon.Symbol = Symbol.Refresh;
+            ShowControls(true);
         }
 
         private void OnStateChanged(object sender, RoutedEventArgs e)
@@ -260,7 +397,51 @@ namespace Strizh.App
             var state = Player.CurrentState;
             _measurements.Change(state);
             Ring.IsActive = _error == null && (state == MediaElementState.Buffering || state == MediaElementState.Opening);
-            PlayIcon.Symbol = state == MediaElementState.Playing || state == MediaElementState.Buffering ? Symbol.Pause : Symbol.Play;
+            if (!_isEnded)
+                PlayIcon.Symbol = state == MediaElementState.Playing || state == MediaElementState.Buffering ? Symbol.Pause : Symbol.Play;
+        }
+
+        #endregion
+
+        #region Экран
+
+        private static void Rotate(DisplayOrientations orientations)
+        {
+            DisplayInformation.AutoRotationPreferences = orientations;
+        }
+
+        private void OnFullScreenClicked(object sender, RoutedEventArgs e)
+        {
+            ToggleFullScreen();
+        }
+
+        private void ToggleFullScreen()
+        {
+            _touched = DateTime.UtcNow;
+            _isFullScreenForced = Panel.Visibility == Visibility.Visible;
+            Rotate(_isFullScreenForced ? Lying : DisplayOrientations.Portrait);
+        }
+
+        /// <summary>Кнопка «назад» сначала закрывает полный экран, если его открыли кнопкой.</summary>
+        public bool OnBack()
+        {
+            if (!_isFullScreenForced || Panel.Visibility == Visibility.Visible)
+                return false;
+            ToggleFullScreen();
+            return true;
+        }
+
+        // После выхода из полного экрана экран закреплён стоя, иначе он сразу лёг бы снова. Как только сам телефон поставят прямо,
+        // закреплять больше незачем.
+        private async void OnPhoneTurned(SimpleOrientationSensor sender, SimpleOrientationSensorOrientationChangedEventArgs e)
+        {
+            if (e.Orientation != SimpleOrientation.NotRotated)
+                return;
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                if (!_isFullScreenForced && !_closed.IsCancellationRequested)
+                    Rotate(DisplayOrientations.Portrait | Lying);
+            });
         }
 
         // Лёжа — видео во весь экран, стоя — видео сверху, под ним сведения.
@@ -270,6 +451,7 @@ namespace Strizh.App
             Panel.Visibility = isWide ? Visibility.Collapsed : Visibility.Visible;
             PictureRow.Height = isWide ? new GridLength(1, GridUnitType.Star) : new GridLength(e.NewSize.Width * 9 / 16);
             PanelRow.Height = isWide ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            CaptionText.FontSize = isWide ? 22 : 16;
             if (isWide)
                 await StatusBar.GetForCurrentView().HideAsync();
             else
@@ -278,174 +460,170 @@ namespace Strizh.App
 
         #endregion
 
-        #region Под видео
+        #region Качество
 
-        /// <summary>Описание и похожие. Видео их не ждёт, а их ошибка ему не мешает.</summary>
-        private async Task LoadPageAsync()
+        private async void OnQualityClicked(object sender, RoutedEventArgs e)
         {
-            try
-            {
-                var page = await Services.YouTube.GetPageAsync(_id, _closed.Token);
-                _page = page;
-                TitleText.Text = page.Title.Length == 0 ? TitleText.Text : page.Title;
-                ViewsText.Text = Join(page.Views, page.Date, page.Likes == null ? null : "нравится: " + page.Likes);
-                AuthorText.Text = page.ChannelTitle;
-                SubscribersText.Text = page.Subscribers ?? "";
-                ChannelPicture.Address = page.ChannelPicture;
-                DescriptionText.Text = page.Description;
-                RelatedList.ItemsSource = new FeedList(page.Related, next => Services.YouTube.GetMoreRelatedAsync(next, CancellationToken.None));
-                await LoadCommentsAsync();
-            }
-            catch (Exception e)
-            {
-                if (!_closed.IsCancellationRequested)
-                    DescriptionText.Text = "Описание не загрузилось. " + Navigation.Explain(e);
-            }
-            await LoadMarksAsync();
+            Preferences.Quality = int.Parse((string)((Button)sender).Tag);
+            _side = 0;
+            ShowQuality();
+            if (_video != null)
+                await OpenAsync(_position);
         }
 
-        private static string Join(params string[] parts)
+        private void ShowQuality()
         {
-            var result = "";
-            foreach (var part in parts)
-                if (!string.IsNullOrEmpty(part))
-                    result += (result.Length == 0 ? "" : " · ") + part;
-            return result;
+            foreach (Button button in Qualities.Children)
+                button.Background = int.Parse((string)button.Tag) == Preferences.Quality ? (Brush)Application.Current.Resources["PhoneAccentBrush"] : null;
         }
 
-        private void OnChannelTapped(object sender, TappedRoutedEventArgs e)
+        /// <summary>Снижает качество, если загрузка не успевает за видео. Повышается оно только со следующего видео.</summary>
+        private async Task FollowNetworkAsync()
         {
-            Navigation.OpenChannel(Frame, _page?.ChannelId);
-        }
-
-        private void OnRelatedClicked(object sender, ItemClickEventArgs e)
-        {
-            Navigation.Open(Frame, (FeedItem)e.ClickedItem);
-        }
-
-        private async void OnPanelChanged(object sender, SelectionChangedEventArgs e)
-        {
-            await LoadCommentsAsync();
-        }
-
-        // Комментарии нужны не всем, поэтому загружаются, только когда их открыли.
-        private async Task LoadCommentsAsync()
-        {
-            if (Panel.SelectedIndex != CommentTab || _page == null || CommentList.Items.Count > 0)
+            if (Preferences.Quality != 0 || _source.Waiting < StarveLimit)
                 return;
-            if (_page.Comments == null)
-            {
-                CommentNote.Text = "Комментарии к этому видео отключены.";
+            // Скорость ни при чём, если связь просто пропала: тогда поможет только ждать.
+            var side = Quality.Choose(_video, Network.Speed, Quality.Lower(_video, _side));
+            if (side >= _side || Network.Speed <= 0 || Quality.Choose(_video, Network.Speed, _side) == _side)
                 return;
-            }
-            await Navigation.RunAsync(CommentProgress, CommentNote, async () =>
-            {
-                var comments = await Services.YouTube.GetCommentsAsync(_page.Comments, _closed.Token);
-                CommentList.ItemsSource = new CommentList(comments);
-                CommentNote.Text = comments.Comments.Count == 0 ? "Комментариев пока нет." : comments.Count ?? "";
-            });
-        }
-
-        private async void OnAnswersTapped(object sender, TappedRoutedEventArgs e)
-        {
-            await ((CommentRow)((FrameworkElement)sender).DataContext).LoadAnswersAsync();
+            _side = side;
+            _measurements.Lowered(side);
+            await OpenAsync(_position);
         }
 
         #endregion
 
-        #region Отметки
+        #region Субтитры
 
-        private async Task LoadMarksAsync()
+        private async void OnCaptionsClicked(object sender, RoutedEventArgs e)
         {
-            if (!Services.IsSignedIn || _closed.IsCancellationRequested)
+            _touched = DateTime.UtcNow;
+            if (_video == null)
                 return;
+            IReadOnlyList<CaptionTrack> tracks;
             try
             {
-                _rating = await Services.Google.GetRatingAsync(_id, _closed.Token);
-                ShowRating();
-                Marks.Visibility = Visibility.Visible;
+                tracks = await Services.YouTube.GetCaptionTracksAsync(_video, _closed.Token);
             }
             catch (Exception)
             {
-                // Без кнопок видео смотреть можно, а причину покажет вкладка «моё».
+                tracks = new CaptionTrack[0];
+            }
+            var names = new List<string> { "выключены" };
+            foreach (var track in tracks)
+                names.Add(track.Name);
+            bool isTranslated;
+            var original = CaptionTrack.Find(tracks, Services.Language, out isTranslated);
+            if (isTranslated)
+                names.Add("перевести: " + new Language(Services.Language).NativeName);
+
+            var picker = new ListPickerFlyout { ItemsSource = names, SelectedIndex = 0 };
+            PickerFlyoutBase.SetTitle(picker, tracks.Count == 0 ? "СУБТИТРОВ У ЭТОГО ВИДЕО НЕТ" : "СУБТИТРЫ");
+            picker.ItemsPicked += async (s, a) =>
+            {
+                var index = picker.SelectedIndex;
+                if (index == 0)
+                {
+                    Preferences.CaptionLanguage = null;
+                    HideCaptions();
+                }
+                else if (index <= tracks.Count)
+                {
+                    Preferences.CaptionLanguage = tracks[index - 1].Language;
+                    await LoadCaptionsAsync(tracks[index - 1], null);
+                }
+                else
+                {
+                    Preferences.CaptionLanguage = Services.Language;
+                    await LoadCaptionsAsync(original, Services.Language);
+                }
+            };
+            await picker.ShowAtAsync(CaptionButton);
+        }
+
+        /// <summary>Включает субтитры на языке, выбранном в прошлый раз.</summary>
+        private async Task LoadCaptionsAsync(string language)
+        {
+            if (language == null)
+                return;
+            try
+            {
+                var tracks = await Services.YouTube.GetCaptionTracksAsync(_video, _closed.Token);
+                bool isTranslated;
+                var track = CaptionTrack.Find(tracks, language, out isTranslated);
+                if (track != null)
+                    await LoadCaptionsAsync(track, isTranslated ? language : null);
+            }
+            catch (Exception)
+            {
+                // Без субтитров видео смотреть можно.
             }
         }
 
-        private void ShowRating()
+        private async Task LoadCaptionsAsync(CaptionTrack track, string translation)
         {
-            LikeButton.IsChecked = _rating == Rating.Like;
-            DislikeButton.IsChecked = _rating == Rating.Dislike;
-        }
-
-        private async void OnLikeClicked(object sender, RoutedEventArgs e)
-        {
-            await RateAsync(_rating == Rating.Like ? Rating.None : Rating.Like);
-        }
-
-        private async void OnDislikeClicked(object sender, RoutedEventArgs e)
-        {
-            await RateAsync(_rating == Rating.Dislike ? Rating.None : Rating.Dislike);
-        }
-
-        private async Task RateAsync(Rating rating)
-        {
-            LikeButton.IsEnabled = DislikeButton.IsEnabled = false;
-            await MarkAsync(async () =>
-            {
-                await Services.Google.RateAsync(_id, rating, CancellationToken.None);
-                _rating = rating;
-            });
-            ShowRating(); // если не вышло, кнопки вернутся в прежний вид
-            LikeButton.IsEnabled = DislikeButton.IsEnabled = true;
-        }
-
-        private async void OnSaveClicked(object sender, RoutedEventArgs e)
-        {
-            await MarkAsync(async () =>
-            {
-                var playlists = await Services.Google.GetPlaylistsAsync(null, _closed.Token);
-                if (playlists.Items.Count == 0)
-                {
-                    MarkNote.Text = "Своих плейлистов в аккаунте нет: создайте их на сайте YouTube.";
-                    return;
-                }
-                var menu = new MenuFlyout();
-                foreach (var playlist in playlists.Items)
-                {
-                    var item = new MenuFlyoutItem { Text = playlist.Title };
-                    item.Click += async (s, a) => await MarkAsync(async () =>
-                    {
-                        await Services.Google.AddToPlaylistAsync(playlist.Id, _id, CancellationToken.None);
-                        MarkNote.Text = "Добавлено в «" + playlist.Title + "».";
-                    });
-                    menu.Items.Add(item);
-                }
-                menu.ShowAt(SaveButton);
-            });
-        }
-
-        private async Task MarkAsync(Func<Task> action)
-        {
-            MarkNote.Text = "";
+            HideCaptions();
             try
             {
-                await action();
+                _captions = await Services.YouTube.GetCaptionsAsync(track, translation, _closed.Token);
+                _captionTimer.Start();
             }
             catch (Exception e)
             {
-                MarkNote.Text = Navigation.Explain(e);
+                if (_closed.IsCancellationRequested)
+                    return;
+                // Причину видно там же, где были бы сами субтитры, и сама она потом уйдёт.
+                ShowCaption(Navigation.Explain(e));
+                await Task.Delay(ControlsShown);
+                if (_captions == null)
+                    ShowCaption("");
             }
+        }
+
+        private void HideCaptions()
+        {
+            _captions = null;
+            _captionTimer.Stop();
+            ShowCaption("");
+        }
+
+        private void OnCaptionTick(object sender, object e)
+        {
+            if (_captions != null && _soughtAt == null)
+                ShowCaption(_captions.TextAt(Player.Position));
+        }
+
+        private void ShowCaption(string text)
+        {
+            if (CaptionText.Text == text)
+                return;
+            CaptionText.Text = text;
+            CaptionPanel.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            PlaceCaptions();
+        }
+
+        private void OnControlsSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            PlaceCaptions();
+        }
+
+        // Пока кнопки на экране, субтитры стоят над ними.
+        private void PlaceCaptions()
+        {
+            CaptionPanel.Margin = new Thickness(12, 0, 12, Controls.Visibility == Visibility.Visible ? Controls.ActualHeight + 4 : 8);
         }
 
         #endregion
 
-        private void OnTick(object sender, object e)
+        private async void OnTick(object sender, object e)
         {
             var streams = _streams;
             if (streams == null)
                 return;
             var isPlaying = Player.CurrentState == MediaElementState.Playing;
-            if (isPlaying && !_seeking.IsEnabled && _start == TimeSpan.Zero)
+            if (_soughtAt != null)
+                CheckSeek();
+            else if (isPlaying && !_seeking.IsEnabled && _start == TimeSpan.Zero)
             {
                 _position = Player.Position;
                 _measurements.Play(_position);
@@ -453,22 +631,29 @@ namespace Strizh.App
                 _isMovingLine = true;
                 Line.Value = _position.TotalSeconds;
                 _isMovingLine = false;
-                if (DateTime.UtcNow - _touched > ControlsShown)
-                    Controls.Visibility = Visibility.Collapsed;
             }
-            TimeText.Text = Clock(TimeSpan.FromSeconds(Line.Value)) + " / " + Clock(streams.Length);
+            if (isPlaying && Controls.Visibility == Visibility.Visible && DateTime.UtcNow - _touched > ControlsShown)
+                ShowControls(false);
+            BufferBar.Value = Math.Min(streams.Picture.BufferedUntil.TotalSeconds, streams.Sound.BufferedUntil.TotalSeconds);
+            ShowTime();
             if (Panel.Visibility == Visibility.Visible)
                 StatsText.Text = Describe(streams);
+            await FollowNetworkAsync();
         }
 
-        /// <summary>Всё, что нужно знать о пробе. Помещается на один снимок экрана.</summary>
+        private void ShowTime()
+        {
+            TimeText.Text = Clock(TimeSpan.FromSeconds(Line.Value)) + " / " + Clock(TimeSpan.FromSeconds(Line.Maximum));
+        }
+
+        /// <summary>Как телефон справляется с видео. Помещается на один снимок экрана.</summary>
         private string Describe(VideoStreams streams)
         {
             var format = streams.Picture.Format;
             return format.Width + "×" + format.Height + ", " + format.FramesPerSecond + " к/с, " + streams.Client + ", " + _mode
-                + "\n" + _measurements.Describe()
+                + "\n" + _measurements.Describe() + (_isExact ? "" : ", грубо")
                 + "\nзапас: видео " + Seconds(streams.Picture.BufferedUntil - _position) + ", звук " + Seconds(streams.Sound.BufferedUntil - _position)
-                + ", загрузка " + (streams.Picture.Speed / 1024).ToString("0") + " КБ/с"
+                + ", сеть " + (Network.Speed / 1024).ToString("0") + " КБ/с"
                 + "\nкадров отдано " + _source.Frames + ", сбоев сети " + (streams.Picture.Failures + streams.Sound.Failures)
                 + ", новых ссылок " + (streams.Picture.Renewals + streams.Sound.Renewals) + ", сообщений о просмотре " + _reporter.Sent
                 + "\nпамять " + MemoryManager.AppMemoryUsage / 1048576 + " из " + MemoryManager.AppMemoryUsageLimit / 1048576 + " МБ"

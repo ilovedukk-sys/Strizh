@@ -29,6 +29,9 @@ namespace Strizh.App
         /// <summary>null, если приложение собрано без ключа Google.</summary>
         public static GoogleAccount Google { get; private set; }
 
+        /// <summary>Язык телефона, например ru.</summary>
+        public static string Language { get; } = GlobalizationPreferences.Languages[0].Split('-')[0];
+
         public static bool IsSignedIn
         {
             get { return Google != null && Google.IsSignedIn; }
@@ -40,8 +43,7 @@ namespace Strizh.App
                 return;
             var session = YouTubeSession.Load(await SessionFile.ReadAsync());
             session.Changed += () => _isChanged = true;
-            var language = GlobalizationPreferences.Languages[0].Split('-')[0];
-            YouTube = new YouTubeClient(Http, session, language, GlobalizationPreferences.HomeGeographicRegion, await ReadSettingsAsync());
+            YouTube = new YouTubeClient(Http, session, Language, GlobalizationPreferences.HomeGeographicRegion, await ReadSettingsAsync());
             if (GoogleKey.Id.Length > 0)
                 Google = new GoogleAccount(Http, GoogleKey.Id, GoogleKey.Secret, await AccountFile.ReadAsync());
             var ignored = RefreshSettingsAsync(false); // запуск этого не ждёт

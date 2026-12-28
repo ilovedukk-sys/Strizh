@@ -31,6 +31,9 @@ namespace Strizh.App
         private readonly VideoStreams _streams;
         private readonly PlayerMode _mode;
         private CancellationTokenSource _reading = new CancellationTokenSource();
+        private readonly object _lock = new object();
+        private int _waiting; // сколько дорожек сейчас ждут загрузки
+        private DateTime _waitingSince;
         private int _isFresh = 1; // загрузка с начала уже идёт, и перематывать на него незачем
         private int _frames;
 
@@ -50,7 +53,7 @@ namespace Strizh.App
                 Source.AddStreamDescriptor(sound);
             Source.Starting += OnStarting;
             Source.SampleRequested += OnSampleRequested;
-            streams.Seek(TimeSpan.Zero);
+            streams.Seek(TimeSpan.Zero, true);
         }
 
         private static VideoEncodingProperties DescribePicture(TrackReader reader)
@@ -81,6 +84,22 @@ namespace Strizh.App
 
         public MediaStreamSource Source { get; }
 
+        /// <summary>
+        /// Начинать ровно с того места, куда перемотали, а не с опорного кадра перед ним. Телефону тогда приходится быстро
+        /// раскодировать и пропустить до нескольких секунд видео.
+        /// </summary>
+        public bool IsExact { get; set; }
+
+        /// <summary>Сколько проигрыватель уже ждёт загрузки; ноль, если всё, что нужно, есть.</summary>
+        public TimeSpan Waiting
+        {
+            get
+            {
+                lock (_lock)
+                    return _waiting == 0 ? TimeSpan.Zero : DateTime.UtcNow - _waitingSince;
+            }
+        }
+
         /// <summary>Сколько кадров забрал проигрыватель.</summary>
         public int Frames
         {
@@ -103,7 +122,7 @@ namespace Strizh.App
             previous.Cancel();
             try
             {
-                e.Request.SetActualStartPosition(_streams.Seek(position.Value));
+                e.Request.SetActualStartPosition(_streams.Seek(position.Value, IsExact));
             }
             catch (ObjectDisposedException)
             {
@@ -142,6 +161,9 @@ namespace Strizh.App
 
         private async Task WaitAsync(MediaStreamSourceSampleRequest request, MediaStreamSourceSampleRequestDeferral deferral, TrackReader reader, bool isVideo, CancellationToken cancellation)
         {
+            lock (_lock)
+                if (_waiting++ == 0)
+                    _waitingSince = DateTime.UtcNow;
             try
             {
                 var packet = await reader.ReadAsync(cancellation).ConfigureAwait(false);
@@ -160,6 +182,8 @@ namespace Strizh.App
             }
             finally
             {
+                lock (_lock)
+                    _waiting--;
                 deferral.Complete();
             }
         }

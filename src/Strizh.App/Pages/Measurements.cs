@@ -18,6 +18,8 @@ namespace Strizh.App
         private bool _hasOrigin;
         private bool _isExpected; // остановка после перемотки или запуска — не сбой
         private int _stops;
+        private int _lowered; // до какого качества пришлось спуститься
+        private TimeSpan _sought;
 
         public bool IsOpened { get; private set; }
 
@@ -49,6 +51,17 @@ namespace Strizh.App
         {
             _isExpected = true;
             Forget();
+        }
+
+        /// <summary>Видео пошло с нового места.</summary>
+        public void Sought(TimeSpan time)
+        {
+            _sought = time;
+        }
+
+        public void Lowered(int side)
+        {
+            _lowered = side;
         }
 
         public void Stop()
@@ -98,7 +111,8 @@ namespace Strizh.App
         {
             return (_answer > TimeSpan.Zero ? "ответ YouTube " + _answer.TotalSeconds.ToString("0.0") + " с, " : "") + "начало через " + _opened.TotalSeconds.ToString("0.0") + " с"
                 + "\nпросмотрено " + PlayerPage.Clock(_watched + _playing.Elapsed) + ", остановок " + _stops + " на " + _waiting.Elapsed.TotalSeconds.ToString("0.0") + " с"
-                + "\nподряд идёт " + PlayerPage.Clock(_playing.Elapsed) + ", расхождение с часами " + (_shown - _playing.Elapsed).TotalSeconds.ToString("+0.0;-0.0;0.0") + " с";
+                + "\nподряд идёт " + PlayerPage.Clock(_playing.Elapsed) + ", расхождение с часами " + (_shown - _playing.Elapsed).TotalSeconds.ToString("+0.0;-0.0;0.0") + " с"
+                + "\nперемотка " + (_sought > TimeSpan.Zero ? "около " + _sought.TotalSeconds.ToString("0") + " с" : "ещё не измерена") + (_lowered > 0 ? ", качество снижено до " + _lowered + "p" : "");
         }
     }
 }

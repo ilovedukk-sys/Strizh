@@ -82,7 +82,7 @@ public class LiveTests
         var dump = Environment.GetEnvironmentVariable("STRIZH_DUMP");
         foreach (var place in new[] { 0, 300 })
         {
-            var start = streams.Seek(TimeSpan.FromSeconds(place));
+            var start = streams.Seek(TimeSpan.FromSeconds(place), false);
             Assert.InRange(start.TotalSeconds, place - 10, place);
             using var picture = new MemoryStream();
             using var sound = new MemoryStream();
@@ -99,7 +99,7 @@ public class LiveTests
                 sound.Write(packet.ToAdts(streams.Sound.Track));
                 soundEnd = packet.Time;
             }
-            Log($"с {start}: {picture.Length} байтов видео до {pictureEnd}, {sound.Length} байтов звука до {soundEnd}, {streams.Picture.Speed / 1024:0} КБ/с");
+            Log($"с {start}: {picture.Length} байтов видео до {pictureEnd}, {sound.Length} байтов звука до {soundEnd}");
             if (dump != null)
             {
                 await File.WriteAllBytesAsync(Path.Combine(dump, $"{place}.h264"), picture.ToArray(), Token);
@@ -116,7 +116,7 @@ public class LiveTests
         var video = await _client.OpenAsync(Known, null, Token);
         using var streams = new VideoStreams(_http, _client, video, 360);
         await streams.OpenAsync(Token);
-        streams.Seek(TimeSpan.Zero);
+        streams.Seek(TimeSpan.Zero, true);
         async Task<int> CheckAsync(TrackReader reader)
         {
             var packets = new List<(TimeSpan Time, TimeSpan Duration)>();
@@ -165,7 +165,7 @@ public class LiveTests
             var video = await _client.OpenAsync(item.Id, null, Token);
             using var streams = new VideoStreams(_http, _client, video, 144);
             await streams.OpenAsync(Token);
-            streams.Seek(TimeSpan.Zero);
+            streams.Seek(TimeSpan.Zero, true);
             var reporter = new WatchReporter(_client, video);
             var next = TimeSpan.Zero;
             while (await streams.Sound.ReadAsync(Token) is { } packet && packet.Time < TimeSpan.FromSeconds(95))
@@ -257,6 +257,21 @@ public class LiveTests
         Log(channel.Items);
         Assert.True(channel.Items.Items.Count > 10 && channel.Items.Next != null);
         Assert.NotEmpty((await client.GetCommentsAsync(page.Comments, Token)).Comments);
+    }
+
+    [Fact]
+    public async Task Captions_are_loaded()
+    {
+        var video = await _client.OpenAsync("8jPQjjsBbIc", null, Token); // TED: есть и авторские, и автоматические
+        var tracks = await _client.GetCaptionTracksAsync(video, Token);
+        Log(string.Join(", ", tracks.Take(5).Select(t => $"{t.Name} [{t.Language}]")) + $", всего {tracks.Count}");
+        foreach (var track in new[] { tracks.First(t => t.IsAutomatic), CaptionTrack.Find(tracks, "en", out _) })
+        {
+            var captions = await _client.GetCaptionsAsync(track, null, Token);
+            Log($"{track.Name}: {captions.Count} строк; на 30-й секунде: {captions.TextAt(TimeSpan.FromSeconds(30)).ReplaceLineEndings(" / ")}");
+            Assert.True(captions.Count > 100);
+            Assert.NotEqual("", captions.TextAt(TimeSpan.FromSeconds(30)));
+        }
     }
 
     sealed class WithoutMask(HttpMessageHandler inner) : DelegatingHandler(inner)

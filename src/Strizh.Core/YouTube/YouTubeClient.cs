@@ -28,7 +28,8 @@ namespace Strizh.YouTube
         private const string RelatedFields = "onResponseReceivedEndpoints.appendContinuationItemsAction.continuationItems" + Continued;
         private const string PlayerFields = "playabilityStatus(status,reason),videoDetails(videoId,title,author,lengthSeconds,isLive),"
             + "playbackTracking(videostatsPlaybackUrl.baseUrl,videostatsWatchtimeUrl.baseUrl),streamingData.adaptiveFormats"
-            + "(itag,url,mimeType,width,height,fps,bitrate,contentLength,lastModified,indexRange,audioTrack.audioIsDefault,isDrc)";
+            + "(itag,url,mimeType,width,height,fps,bitrate,contentLength,lastModified,indexRange,audioTrack.audioIsDefault,isDrc)," + CaptionFields;
+        private const string CaptionFields = "captions.playerCaptionsTracklistRenderer.captionTracks(baseUrl,name" + FeedReader.Text + ",languageCode,kind,isTranslatable)";
 
         private readonly HttpClient _http;
         private readonly string _language;
@@ -244,9 +245,76 @@ namespace Strizh.YouTube
                 IsLive = details["isLive"].IsTrue,
                 Client = client.Name,
                 Formats = formats,
+                Captions = ReadCaptions(client, answer),
                 PlaybackUrl = answer["playbackTracking"]["videostatsPlaybackUrl"]["baseUrl"].Text,
                 WatchtimeUrl = answer["playbackTracking"]["videostatsWatchtimeUrl"]["baseUrl"].Text,
             };
+        }
+
+        #endregion
+
+        #region Субтитры
+
+        private static List<CaptionTrack> ReadCaptions(PlayerClient client, Json answer)
+        {
+            var tracks = new List<CaptionTrack>();
+            foreach (var item in answer["captions"]["playerCaptionsTracklistRenderer"]["captionTracks"].Items)
+                if (item["baseUrl"].Text != null && item["languageCode"].Text != null)
+                    tracks.Add(new CaptionTrack
+                    {
+                        Name = FeedReader.TextOf(item["name"]) ?? item["languageCode"].Text,
+                        Language = item["languageCode"].Text,
+                        IsAutomatic = item["kind"].Text == "asr",
+                        IsTranslatable = item["isTranslatable"].IsTrue,
+                        Url = item["baseUrl"].Text,
+                        UserAgent = client.UserAgent,
+                    });
+            return tracks;
+        }
+
+        /// <summary>Какие субтитры есть у видео. Если клиент, который его открыл, о них не сказал, спрашивает остальных.</summary>
+        public async Task<IReadOnlyList<CaptionTrack>> GetCaptionTracksAsync(Video video, CancellationToken cancellation)
+        {
+            if (video.Captions != null && video.Captions.Count > 0)
+                return video.Captions;
+            foreach (var client in _settings.Clients)
+                if (client.Name != video.Client)
+                {
+                    var tracks = ReadCaptions(client, await AskPlayerAsync(video.Id, client, Session, cancellation).ConfigureAwait(false));
+                    if (tracks.Count > 0)
+                    {
+                        video.Captions = tracks;
+                        return tracks;
+                    }
+                }
+            return new CaptionTrack[0];
+        }
+
+        /// <param name="translation">На какой язык перевести; null — оставить как есть.</param>
+        public async Task<Captions> GetCaptionsAsync(CaptionTrack track, string translation, CancellationToken cancellation)
+        {
+            // srv1 — самый простой формат: у автоматических субтитров он в десять раз меньше обычного.
+            var address = track.Url + "&fmt=srv1" + (translation == null ? "" : "&tlang=" + Uri.EscapeDataString(translation));
+            using (var request = new HttpRequestMessage(HttpMethod.Get, address))
+            {
+                request.Headers.TryAddWithoutValidation("User-Agent", track.UserAgent + " gzip");
+                using (var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false))
+                {
+                    if ((int)response.StatusCode == 429)
+                        throw new YouTubeException(translation == null ? "YouTube сейчас не отдаёт субтитры: слишком много запросов." : "YouTube сейчас не переводит субтитры: слишком много запросов.");
+                    if (!response.IsSuccessStatusCode)
+                        throw new YouTubeException("YouTube не отдал субтитры: ответ " + (int)response.StatusCode);
+                    var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    try
+                    {
+                        return Captions.Parse(text);
+                    }
+                    catch (FormatException e)
+                    {
+                        throw new YouTubeException(e.Message);
+                    }
+                }
+            }
         }
 
         #endregion

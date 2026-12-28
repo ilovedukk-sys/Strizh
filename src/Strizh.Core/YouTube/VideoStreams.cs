@@ -13,7 +13,9 @@ namespace Strizh.YouTube
         private readonly YouTubeClient _client;
         private Video _video;
 
-        public VideoStreams(HttpClient http, YouTubeClient client, Video video, int maxHeight)
+        /// <param name="maxHeight">Качество: 480 — это 480p или ниже, если такого нет.</param>
+        /// <param name="meter">Куда записывать скорость загрузки.</param>
+        public VideoStreams(HttpClient http, YouTubeClient client, Video video, int maxHeight, SpeedMeter meter = null)
         {
             _client = client;
             _video = video;
@@ -21,8 +23,8 @@ namespace Strizh.YouTube
             var sound = video.FindAudio();
             if (picture == null || sound == null)
                 throw new YouTubeException(video.IsLive ? "Эфиры пока не поддерживаются" : "У этого видео нет дорожек, которые понимает телефон");
-            Picture = new TrackReader(http, picture, RenewAsync);
-            Sound = new TrackReader(http, sound, RenewAsync);
+            Picture = new TrackReader(http, picture, RenewAsync, meter);
+            Sound = new TrackReader(http, sound, RenewAsync, meter);
         }
 
         public TrackReader Picture { get; }
@@ -45,11 +47,16 @@ namespace Strizh.YouTube
             return Task.WhenAll(Picture.OpenAsync(cancellation), Sound.OpenAsync(cancellation));
         }
 
-        /// <summary>Переходит к месту. Видео может начаться раньше него, с опорного кадра, и звук начинается там же.</summary>
-        /// <returns>С какого места всё пойдёт.</returns>
-        public TimeSpan Seek(TimeSpan position)
+        /// <summary>Переходит к месту.</summary>
+        /// <param name="isExact">
+        /// true — показ начнётся ровно отсюда. Кадры всё равно идут с опорного, который раньше: без них картинку не раскодировать,
+        /// а лишние проигрыватель пропускает. false — всё начнётся с опорного кадра: проще для телефона, но до нескольких секунд раньше.
+        /// </param>
+        /// <returns>С какого места начнётся показ.</returns>
+        public TimeSpan Seek(TimeSpan position, bool isExact)
         {
-            var start = Picture.Seek(position, false);
+            var key = Picture.Seek(position, false);
+            var start = isExact && position < Length ? position : key;
             Sound.Seek(start, true);
             return start;
         }

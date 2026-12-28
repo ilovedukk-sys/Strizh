@@ -53,9 +53,14 @@
     <Compile Include="Controls\FeedTemplateSelector.cs" />
     <Compile Include="Controls\RemoteImage.cs" />
     <Compile Include="Pages\CommentRow.cs" />
+    <Compile Include="Pages\IBackHandler.cs" />
     <Compile Include="Pages\Measurements.cs" />
     <Compile Include="Pages\Navigation.cs" />
+    <Compile Include="Pages\PlayerPage.About.cs">
+      <DependentUpon>PlayerPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Platform\PlayerSource.cs" />
+    <Compile Include="Platform\Preferences.cs" />
     <Compile Include="Platform\SecretFile.cs" />
     <Compile Include="Platform\Services.cs" />
     <Compile Include="Platform\FeedList.cs" />
@@ -112,7 +117,7 @@
   </PropertyGroup>
   <Target Name="NumberManifest" BeforeTargets="_ValidatePresenceOfAppxManifestItems">
     <Copy SourceFiles="Package.appxmanifest" DestinationFiles="$(NumberedManifest)" />
-    <XmlPoke XmlInputPath="$(NumberedManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version" Value="0.2.1.$(BuildNumber)" />
+    <XmlPoke XmlInputPath="$(NumberedManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version" Value="0.3.0.$(BuildNumber)" />
     <ItemGroup>
       <AppxManifest Remove="@(AppxManifest)" />
       <AppxManifest Include="$(NumberedManifest)" />

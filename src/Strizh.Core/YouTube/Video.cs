@@ -23,6 +23,9 @@ namespace Strizh.YouTube
 
         public IReadOnlyList<MediaFormat> Formats { get; internal set; }
 
+        /// <summary>Субтитры, о которых сказал этот клиент. Некоторые клиенты о них молчат: см. YouTubeClient.GetCaptionTracksAsync.</summary>
+        internal IReadOnlyList<CaptionTrack> Captions { get; set; }
+
         /// <summary>Куда сообщить о начале просмотра и о просмотренном: по ним YouTube подбирает ленту.</summary>
         internal string PlaybackUrl { get; set; }
 
@@ -41,9 +44,9 @@ namespace Strizh.YouTube
         // Сторона считается по меньшей: у вертикального видео 480p — это 480 точек в ширину.
         private static bool IsBetter(MediaFormat format, MediaFormat best, int maxHeight)
         {
-            var side = Math.Min(format.Width, format.Height);
-            var bestSide = Math.Min(best.Width, best.Height);
-            return bestSide > maxHeight ? side < bestSide : side <= maxHeight && side > bestSide;
+            if (format.Side == best.Side)
+                return format.FramesPerSecond < best.FramesPerSecond; // 60 кадров в секунду слабому телефону только мешают
+            return best.Side > maxHeight ? format.Side < best.Side : format.Side <= maxHeight && format.Side > best.Side;
         }
 
         /// <summary>Звук AAC: основная дорожка, а не дубляж.</summary>

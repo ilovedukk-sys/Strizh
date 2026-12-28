@@ -26,6 +26,12 @@ namespace Strizh.Media
 
         public int Height { get; internal set; }
 
+        /// <summary>Меньшая сторона кадра: то самое число из «480p».</summary>
+        public int Side
+        {
+            get { return System.Math.Min(Width, Height); }
+        }
+
         public int FramesPerSecond { get; internal set; }
 
         /// <summary>Когда файл изменён. По нему и размеру видно, что новая ссылка ведёт на тот же файл.</summary>

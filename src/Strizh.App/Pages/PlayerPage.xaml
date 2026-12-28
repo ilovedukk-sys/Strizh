@@ -12,25 +12,48 @@
             <RowDefinition x:Name="PanelRow" Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid x:Name="Picture" Background="Black" Tapped="OnPictureTapped">
+        <Grid x:Name="Picture" Background="Black" Tapped="OnPictureTapped" DoubleTapped="OnPictureDoubleTapped">
             <MediaElement x:Name="Player" AutoPlay="True" AreTransportControlsEnabled="False" MediaOpened="OnOpened" MediaFailed="OnFailed"
                           MediaEnded="OnEnded" CurrentStateChanged="OnStateChanged" />
+            <Border x:Name="CaptionPanel" Background="#B0000000" HorizontalAlignment="Center" VerticalAlignment="Bottom" Padding="8,2,8,4" Margin="12,0,12,8"
+                    IsHitTestVisible="False" Visibility="Collapsed">
+                <TextBlock x:Name="CaptionText" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Foreground="White" />
+            </Border>
             <ProgressRing x:Name="Ring" Width="60" Height="60" Foreground="White" IsHitTestVisible="False" />
             <Border x:Name="ErrorPanel" Background="#D0000000" Padding="19" Visibility="Collapsed">
                 <TextBlock x:Name="ErrorText" FontSize="17" TextWrapping="Wrap" Foreground="White" VerticalAlignment="Center" />
             </Border>
-            <Grid x:Name="Controls" VerticalAlignment="Bottom" Background="#A0000000" RequestedTheme="Dark" Tapped="OnControlsTapped">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <Button x:Name="PlayButton" Click="OnPlayClicked" MinWidth="60" BorderThickness="0" Margin="4,0,8,0">
-                    <SymbolIcon x:Name="PlayIcon" Symbol="Pause" />
-                </Button>
-                <Slider x:Name="Line" Grid.Column="1" VerticalAlignment="Center" Minimum="0" Maximum="1" StepFrequency="1" IsThumbToolTipEnabled="False"
-                        ValueChanged="OnLineMoved" />
-                <TextBlock x:Name="TimeText" Grid.Column="2" VerticalAlignment="Center" FontSize="16" Margin="12,0,16,0" />
+            <Grid x:Name="Controls" VerticalAlignment="Bottom" Background="#A0000000" RequestedTheme="Dark" Tapped="OnControlsTapped" DoubleTapped="OnControlsDoubleTapped"
+                  SizeChanged="OnControlsSizeChanged">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <!-- Полоса под ползунком показывает, докуда видео уже загружено. -->
+                <Grid Margin="16,4,16,0">
+                    <ProgressBar x:Name="BufferBar" Minimum="0" Maximum="1" VerticalAlignment="Center" Foreground="#80FFFFFF" IsHitTestVisible="False" />
+                    <Slider x:Name="Line" VerticalAlignment="Center" Minimum="0" Maximum="1" StepFrequency="1" IsThumbToolTipEnabled="False" ValueChanged="OnLineMoved" />
+                </Grid>
+                <Grid Grid.Row="1" Margin="8,-10,8,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="−10" Click="OnBackClicked" FontSize="18" MinWidth="0" BorderThickness="0" AutomationProperties.Name="назад на 10 секунд" />
+                    <Button x:Name="PlayButton" Grid.Column="1" Click="OnPlayClicked" MinWidth="0" BorderThickness="0">
+                        <SymbolIcon x:Name="PlayIcon" Symbol="Pause" />
+                    </Button>
+                    <Button Grid.Column="2" Content="+10" Click="OnForwardClicked" FontSize="18" MinWidth="0" BorderThickness="0" AutomationProperties.Name="вперёд на 10 секунд" />
+                    <TextBlock x:Name="TimeText" Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="16" />
+                    <Button x:Name="CaptionButton" Grid.Column="4" Content="CC" Click="OnCaptionsClicked" FontSize="18" MinWidth="0" BorderThickness="0" AutomationProperties.Name="субтитры" />
+                    <Button Grid.Column="5" Click="OnFullScreenClicked" MinWidth="0" BorderThickness="0" AutomationProperties.Name="на весь экран">
+                        <SymbolIcon Symbol="FullScreen" />
+                    </Button>
+                </Grid>
             </Grid>
         </Grid>
 
@@ -114,17 +137,17 @@
             <PivotItem Header="качество" Margin="19,0,19,0">
                 <ScrollViewer>
                     <StackPanel Margin="0,0,0,24">
-                        <Grid>
+                        <Grid x:Name="Qualities">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition />
-                                <ColumnDefinition Width="8" />
                                 <ColumnDefinition />
-                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition />
                                 <ColumnDefinition />
                             </Grid.ColumnDefinitions>
-                            <Button Tag="360" Content="360p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
-                            <Button Grid.Column="2" Tag="480" Content="480p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
-                            <Button Grid.Column="4" Tag="720" Content="720p" Click="OnQualityClicked" HorizontalAlignment="Stretch" MinWidth="0" />
+                            <Button Tag="0" Content="авто" Click="OnQualityClicked" FontSize="18" HorizontalAlignment="Stretch" MinWidth="0" Margin="0,0,6,0" />
+                            <Button Grid.Column="1" Tag="360" Content="360p" Click="OnQualityClicked" FontSize="18" HorizontalAlignment="Stretch" MinWidth="0" Margin="0,0,6,0" />
+                            <Button Grid.Column="2" Tag="480" Content="480p" Click="OnQualityClicked" FontSize="18" HorizontalAlignment="Stretch" MinWidth="0" Margin="0,0,6,0" />
+                            <Button Grid.Column="3" Tag="720" Content="720p" Click="OnQualityClicked" FontSize="18" HorizontalAlignment="Stretch" MinWidth="0" />
                         </Grid>
                         <TextBlock x:Name="StatsText" FontSize="16" TextWrapping="Wrap" LineHeight="22" Margin="0,8,0,0" />
                     </StackPanel>

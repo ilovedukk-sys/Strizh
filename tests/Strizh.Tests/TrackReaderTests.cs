@@ -20,7 +20,7 @@ public class TrackReaderTests
         {
             _renewals++;
             return Task.FromResult((renew ?? (() => Format()))());
-        }, _ => TimeSpan.Zero);
+        }, null, _ => TimeSpan.Zero);
 
     static async Task<List<TimeSpan>> ReadAllAsync(TrackReader reader)
     {

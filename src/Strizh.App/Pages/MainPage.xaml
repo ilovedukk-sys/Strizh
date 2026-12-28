@@ -5,7 +5,7 @@
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
 
     <Grid>
-        <Pivot x:Name="Tabs" Title="СТРИЖ, ПРОБА 2">
+        <Pivot x:Name="Tabs" Title="СТРИЖ, ПРОБА 3">
             <PivotItem Header="главная" Margin="19,0,0,0">
                 <Grid>
                     <Grid.RowDefinitions>

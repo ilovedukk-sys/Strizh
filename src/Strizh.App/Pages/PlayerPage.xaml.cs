@@ -35,6 +35,8 @@ namespace Strizh.App
         // Столько ждём, что видео пойдёт с нового места, прежде чем считать, что телефон так не умеет.
         private static readonly TimeSpan SeekLimit = TimeSpan.FromSeconds(10);
 
+        private static readonly TimeSpan Slack = TimeSpan.FromSeconds(1.5);
+
         // Одну заминку простим, но если загрузка не успевает столько времени подряд, качество пора снизить.
         private static readonly TimeSpan StarveLimit = TimeSpan.FromSeconds(3);
 
@@ -238,7 +240,7 @@ namespace Strizh.App
         // Свёрнутое приложение система замораживает, и соединения с проигрывателем этого не переживают.
         private void OnSuspending(object sender, SuspendingEventArgs e)
         {
-            _startsPaused = Player.CurrentState == MediaElementState.Paused;
+            _startsPaused = _isEnded || Player.CurrentState == MediaElementState.Paused; // досмотренное само заново не пойдёт
             Preferences.Speed = Network.Speed;
             Close();
         }
@@ -269,7 +271,10 @@ namespace Strizh.App
         {
             var time = DateTime.UtcNow - _soughtAt.Value;
             var shown = Player.Position;
-            if (Player.CurrentState == MediaElementState.Playing && shown > _position && shown - _position < SeekLimit + SeekLimit)
+            // Первое время проигрыватель ещё называет прежнее место. Новое отличить просто: уйти от него дальше, чем прошло времени,
+            // видео не могло. Грубая перемотка начинает раньше, с опорного кадра.
+            var from = _isExact ? _position : _position - SeekLimit;
+            if (Player.CurrentState == MediaElementState.Playing && shown > from && shown < _position + time + Slack)
             {
                 _soughtAt = null;
                 _measurements.Sought(time);

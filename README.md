@@ -40,7 +40,14 @@
 Нужен только для входа в аккаунт. Проект создаётся один раз в [Google Cloud](https://console.cloud.google.com/):
 
 1. Включите YouTube Data API v3.
-2. Выберите аудиторию External и статус «In production». В режиме Testing вход пропадает через 7 дней.
+2. На странице Audience выберите External, на странице Branding заполните:
+   - App name, User support email и Developer contact information;
+   - Application home page: `https://ilovedukk-sys.github.io/Strizh/`;
+   - Application privacy policy link: `https://ilovedukk-sys.github.io/Strizh/privacy.html`;
+   - Authorized domains: `ilovedukk-sys.github.io`.
+
+   Без них кнопка «Publish app» на странице Audience не нажимается. Нажмите её: статус должен стать «In production». В режиме Testing входить
+   могут только вписанные в Test users, и вход у них пропадает через 7 дней. Обе страницы лежат в [docs](docs), их показывает GitHub Pages.
 3. Создайте OAuth-ключ типа «TVs and Limited Input devices».
 4. Положите его в секреты репозитория (Settings → Secrets and variables → Actions) под именами `GOOGLE_CLIENT_ID` и `GOOGLE_CLIENT_SECRET`.
 

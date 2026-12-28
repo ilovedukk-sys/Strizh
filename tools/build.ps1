@@ -19,6 +19,10 @@ $used = Get-ChildItem "$root\src\Strizh.App" -Recurse -Include *.xaml | Select-S
 $unknown = $used | Where-Object { $_ -cnotin $known }
 if ($unknown) { throw "error: в теме нет имён: $($unknown -join ', ')" }
 
+# Содержимое этих кнопок стоит в шаблоне телефона дважды. Текст — не беда, а элемент внутри закрыл бы приложение при первом отключении.
+$nested = Get-ChildItem "$root\src\Strizh.App" -Recurse -Include *.xaml | Where-Object { [IO.File]::ReadAllText($_.FullName) -match '<(ToggleButton|CheckBox|RadioButton)\b[^>]*[^/]>' }
+if ($nested) { throw "error: внутри ToggleButton может быть только текст: $($nested.Name -join ', ')" }
+
 # Golub.Tls приложение берёт готовым пакетом, как взяло бы любое другое.
 if (-not (Test-Path "$root\golub\tools")) { throw 'Папка golub пустая: git submodule update --init' }
 if (-not (Test-Path "$root\golub\out\tls\package")) { & "$root\golub\tools\tls\pack.ps1" }

@@ -21,6 +21,7 @@
     <Using Include="Xunit" />
     <!-- Живая проверка может идти через Golub.Tls, как на телефоне. -->
     <Compile Include="..\..\golub\tests\Golub.Tls.Tests\PcPlatform.cs" Link="PcPlatform.cs" />
+    <Compile Include="..\..\golub\tests\Golub.Tls.Tests\TestServer.cs" Link="TestServer.cs" />
     <Content Include="Fixtures\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

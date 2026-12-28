@@ -32,7 +32,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Ядро Golub.Tls для компьютера
+        run: |
+          python3 golub/tools/tls/build_core.py
+          mkdir -p out/tls && cp golub/out/tls/libgolub_tls.so out/tls/
       - run: dotnet test --project tests/Strizh.Tests
+        env:
+          GOLUB_TLS_REQUIRED: 1
       # Соединение здесь такое же, как на телефоне: Golub.Tls и её набор сертификатов. Сборку этот шаг не останавливает: адресам
       # GitHub YouTube может и отказать, приняв их за робота.
       - name: Настоящий YouTube через Golub.Tls
@@ -40,8 +46,6 @@ jobs:
         env:
           STRIZH_LIVE: tls
         run: |
-          python3 golub/tools/tls/build_core.py
-          mkdir -p out/tls && cp golub/out/tls/libgolub_tls.so out/tls/
           tests/Strizh.Tests/bin/Debug/net10.0/Strizh.Tests -class Strizh.Tests.LiveTests -showLiveOutput
 
   key:

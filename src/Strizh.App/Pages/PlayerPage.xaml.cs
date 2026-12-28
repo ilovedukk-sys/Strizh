@@ -10,6 +10,7 @@ using Windows.Globalization;
 using Windows.Graphics.Display;
 using Windows.System;
 using Windows.System.Display;
+using Windows.UI;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
@@ -71,6 +72,7 @@ namespace Strizh.App
         private bool _isEnded;
         private bool _startsPaused;
         private bool _isFullScreenForced;
+        private bool _isWide;
 
         public PlayerPage()
         {
@@ -342,7 +344,8 @@ namespace Strizh.App
                 await OpenAsync(_position);
                 return;
             }
-            ShowControls(Controls.Visibility == Visibility.Collapsed);
+            if (_isWide)
+                ShowControls(Controls.Visibility == Visibility.Collapsed);
         }
 
         /// <summary>Двойное нажатие слева и справа перематывает, а посередине открывает на весь экран.</summary>
@@ -350,6 +353,8 @@ namespace Strizh.App
         {
             var place = e.GetPosition(Picture).X / Picture.ActualWidth;
             ShowControls(true);
+            if (ErrorPanel.Visibility == Visibility.Visible)
+                return;
             if (place < 0.35)
                 JumpBy(-Jump);
             else if (place > 0.65)
@@ -367,14 +372,7 @@ namespace Strizh.App
 
         private void OnControlsTapped(object sender, TappedRoutedEventArgs e)
         {
-            e.Handled = true;
             _touched = DateTime.UtcNow;
-        }
-
-        // Быстрые нажатия на кнопки — не двойное нажатие на кадр.
-        private void OnControlsDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-        {
-            e.Handled = true;
         }
 
         private async void OnPlayClicked(object sender, RoutedEventArgs e)
@@ -423,14 +421,14 @@ namespace Strizh.App
         private void ToggleFullScreen()
         {
             _touched = DateTime.UtcNow;
-            _isFullScreenForced = Panel.Visibility == Visibility.Visible;
+            _isFullScreenForced = !_isWide;
             Rotate(_isFullScreenForced ? Lying : DisplayOrientations.Portrait);
         }
 
         /// <summary>Кнопка «назад» сначала закрывает полный экран, если его открыли кнопкой.</summary>
         public bool OnBack()
         {
-            if (!_isFullScreenForced || Panel.Visibility == Visibility.Visible)
+            if (!_isFullScreenForced || !_isWide)
                 return false;
             ToggleFullScreen();
             return true;
@@ -449,18 +447,33 @@ namespace Strizh.App
             });
         }
 
-        // Лёжа — видео во весь экран, стоя — видео сверху, под ним сведения.
         private async void OnSizeChanged(object sender, SizeChangedEventArgs e)
         {
-            var isWide = e.NewSize.Width > e.NewSize.Height;
-            Panel.Visibility = isWide ? Visibility.Collapsed : Visibility.Visible;
-            PictureRow.Height = isWide ? new GridLength(1, GridUnitType.Star) : new GridLength(e.NewSize.Width * 9 / 16);
-            PanelRow.Height = isWide ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-            CaptionText.FontSize = isWide ? 22 : 16;
-            if (isWide)
+            Arrange(e.NewSize.Width, e.NewSize.Height);
+            if (_isWide)
                 await StatusBar.GetForCurrentView().HideAsync();
             else
                 await StatusBar.GetForCurrentView().ShowAsync();
+        }
+
+        /// <summary>Лёжа — видео во весь экран с кнопками поверх, стоя — видео, под ним кнопки в одну строку, ниже сведения.</summary>
+        private void Arrange(double width, double height)
+        {
+            _isWide = width > height;
+            Panel.Visibility = _isWide ? Visibility.Collapsed : Visibility.Visible;
+            PictureRow.Height = _isWide ? new GridLength(1, GridUnitType.Star) : new GridLength(width * 9 / 16);
+            PanelRow.Height = _isWide ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            CaptionText.FontSize = _isWide ? 22 : 16;
+
+            Grid.SetRow(Controls, _isWide ? 0 : 1);
+            Controls.Background = new SolidColorBrush(_isWide ? Color.FromArgb(0xA0, 0, 0, 0) : Color.FromArgb(0xFF, 0x1C, 0x1C, 0x1C));
+            // На узком экране ползунок встаёт в строку с кнопками, а ±10 секунд остаются двойным нажатием на кадр.
+            Grid.SetRow(LineBox, _isWide ? 0 : 1);
+            Grid.SetColumn(LineBox, _isWide ? 0 : 3);
+            Grid.SetColumnSpan(LineBox, _isWide ? 7 : 1);
+            LineBox.Margin = _isWide ? new Thickness(16, 4, 16, -10) : new Thickness(8, 6, 8, 0);
+            BackButton.Visibility = ForwardButton.Visibility = _isWide ? Visibility.Visible : Visibility.Collapsed;
+            ShowControls(true);
         }
 
         #endregion
@@ -612,10 +625,10 @@ namespace Strizh.App
             PlaceCaptions();
         }
 
-        // Пока кнопки на экране, субтитры стоят над ними.
+        // Пока кнопки лежат поверх кадра, субтитры стоят над ними.
         private void PlaceCaptions()
         {
-            CaptionPanel.Margin = new Thickness(12, 0, 12, Controls.Visibility == Visibility.Visible ? Controls.ActualHeight + 4 : 8);
+            CaptionPanel.Margin = new Thickness(12, 0, 12, _isWide && Controls.Visibility == Visibility.Visible ? Controls.ActualHeight + 4 : 8);
         }
 
         #endregion
@@ -637,7 +650,7 @@ namespace Strizh.App
                 Line.Value = _position.TotalSeconds;
                 _isMovingLine = false;
             }
-            if (isPlaying && Controls.Visibility == Visibility.Visible && DateTime.UtcNow - _touched > ControlsShown)
+            if (isPlaying && _isWide && Controls.Visibility == Visibility.Visible && DateTime.UtcNow - _touched > ControlsShown)
                 ShowControls(false);
             BufferBar.Value = Math.Min(streams.Picture.BufferedUntil.TotalSeconds, streams.Sound.BufferedUntil.TotalSeconds);
             ShowTime();

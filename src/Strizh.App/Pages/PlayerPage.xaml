@@ -9,55 +9,11 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition x:Name="PictureRow" Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition x:Name="PanelRow" Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid x:Name="Picture" Background="Black" Tapped="OnPictureTapped" DoubleTapped="OnPictureDoubleTapped">
-            <MediaElement x:Name="Player" AutoPlay="True" AreTransportControlsEnabled="False" MediaOpened="OnOpened" MediaFailed="OnFailed"
-                          MediaEnded="OnEnded" CurrentStateChanged="OnStateChanged" />
-            <Border x:Name="CaptionPanel" Background="#B0000000" HorizontalAlignment="Center" VerticalAlignment="Bottom" Padding="8,2,8,4" Margin="12,0,12,8"
-                    IsHitTestVisible="False" Visibility="Collapsed">
-                <TextBlock x:Name="CaptionText" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Foreground="White" />
-            </Border>
-            <ProgressRing x:Name="Ring" Width="60" Height="60" Foreground="White" IsHitTestVisible="False" />
-            <Border x:Name="ErrorPanel" Background="#D0000000" Padding="19" Visibility="Collapsed">
-                <TextBlock x:Name="ErrorText" FontSize="17" TextWrapping="Wrap" Foreground="White" VerticalAlignment="Center" />
-            </Border>
-            <Grid x:Name="Controls" VerticalAlignment="Bottom" Background="#A0000000" RequestedTheme="Dark" Tapped="OnControlsTapped" DoubleTapped="OnControlsDoubleTapped"
-                  SizeChanged="OnControlsSizeChanged">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <!-- Полоса под ползунком показывает, докуда видео уже загружено. -->
-                <Grid Margin="16,4,16,0">
-                    <ProgressBar x:Name="BufferBar" Minimum="0" Maximum="1" VerticalAlignment="Center" Foreground="#80FFFFFF" IsHitTestVisible="False" />
-                    <Slider x:Name="Line" VerticalAlignment="Center" Minimum="0" Maximum="1" StepFrequency="1" IsThumbToolTipEnabled="False" ValueChanged="OnLineMoved" />
-                </Grid>
-                <Grid Grid.Row="1" Margin="8,-10,8,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Button Content="−10" Click="OnBackClicked" FontSize="18" MinWidth="0" BorderThickness="0" AutomationProperties.Name="назад на 10 секунд" />
-                    <Button x:Name="PlayButton" Grid.Column="1" Click="OnPlayClicked" MinWidth="0" BorderThickness="0">
-                        <SymbolIcon x:Name="PlayIcon" Symbol="Pause" />
-                    </Button>
-                    <Button Grid.Column="2" Content="+10" Click="OnForwardClicked" FontSize="18" MinWidth="0" BorderThickness="0" AutomationProperties.Name="вперёд на 10 секунд" />
-                    <TextBlock x:Name="TimeText" Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="16" />
-                    <Button x:Name="CaptionButton" Grid.Column="4" Content="CC" Click="OnCaptionsClicked" FontSize="18" MinWidth="0" BorderThickness="0" AutomationProperties.Name="субтитры" />
-                    <Button Grid.Column="5" Click="OnFullScreenClicked" MinWidth="0" BorderThickness="0" AutomationProperties.Name="на весь экран">
-                        <SymbolIcon Symbol="FullScreen" />
-                    </Button>
-                </Grid>
-            </Grid>
-        </Grid>
-
-        <Pivot x:Name="Panel" Grid.Row="1" HeaderTemplate="{StaticResource SmallHeader}">
+        <Pivot x:Name="Panel" Grid.Row="2" HeaderTemplate="{StaticResource SmallHeader}">
             <PivotItem Header="описание" Margin="19,0,19,0">
                 <ScrollViewer>
                     <StackPanel Margin="0,0,0,24">
@@ -154,5 +110,52 @@
                 </ScrollViewer>
             </PivotItem>
         </Pivot>
+
+        <Grid x:Name="Picture" Background="Black" Tapped="OnPictureTapped" DoubleTapped="OnPictureDoubleTapped">
+            <MediaElement x:Name="Player" AutoPlay="True" AreTransportControlsEnabled="False" MediaOpened="OnOpened" MediaFailed="OnFailed"
+                          MediaEnded="OnEnded" CurrentStateChanged="OnStateChanged" />
+            <Border x:Name="CaptionPanel" Background="#B0000000" HorizontalAlignment="Center" VerticalAlignment="Bottom" Padding="8,2,8,4" Margin="12,0,12,8"
+                    IsHitTestVisible="False" Visibility="Collapsed">
+                <TextBlock x:Name="CaptionText" FontSize="16" TextWrapping="Wrap" TextAlignment="Center" Foreground="White" />
+            </Border>
+            <ProgressRing x:Name="Ring" Width="60" Height="60" Foreground="White" IsHitTestVisible="False" />
+            <Border x:Name="ErrorPanel" Background="#D0000000" Padding="19" Visibility="Collapsed">
+                <TextBlock x:Name="ErrorText" FontSize="17" TextWrapping="Wrap" Foreground="White" VerticalAlignment="Center" />
+            </Border>
+        </Grid>
+
+        <!-- Стоя кнопки занимают свою строку под кадром и видны всегда, лёжа лежат поверх него и прячутся: см. Arrange. Вкладки объявлены
+             раньше, поэтому ни они, ни жесты кадра нажатий не перехватывают. -->
+        <Grid x:Name="Controls" Grid.Row="1" VerticalAlignment="Bottom" RequestedTheme="Dark" Tapped="OnControlsTapped" SizeChanged="OnControlsSizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <!-- Дорожка ползунка стоит не посередине, а в 22 точках от его верха. Под ней видно, докуда видео уже загружено. -->
+            <Grid x:Name="LineBox" Grid.Row="1" Grid.Column="3" Margin="8,6,8,0">
+                <ProgressBar x:Name="BufferBar" Minimum="0" Maximum="1" VerticalAlignment="Top" Margin="0,20,0,0" Foreground="#80FFFFFF" IsHitTestVisible="False" />
+                <Slider x:Name="Line" VerticalAlignment="Top" Minimum="0" Maximum="1" StepFrequency="1" ValueChanged="OnLineMoved" />
+            </Grid>
+            <Button x:Name="BackButton" Grid.Row="1" Content="−10" Click="OnBackClicked" FontSize="18" MinWidth="0" BorderThickness="0" AutomationProperties.Name="назад на 10 секунд" />
+            <Button x:Name="PlayButton" Grid.Row="1" Grid.Column="1" Click="OnPlayClicked" MinWidth="0" BorderThickness="0">
+                <SymbolIcon x:Name="PlayIcon" Symbol="Pause" />
+            </Button>
+            <Button x:Name="ForwardButton" Grid.Row="1" Grid.Column="2" Content="+10" Click="OnForwardClicked" FontSize="18" MinWidth="0" BorderThickness="0"
+                    AutomationProperties.Name="вперёд на 10 секунд" />
+            <TextBlock x:Name="TimeText" Grid.Row="1" Grid.Column="4" VerticalAlignment="Center" FontSize="14" Margin="0,0,4,0" />
+            <Button x:Name="CaptionButton" Grid.Row="1" Grid.Column="5" Content="CC" Click="OnCaptionsClicked" FontSize="18" MinWidth="0" BorderThickness="0" AutomationProperties.Name="субтитры" />
+            <Button Grid.Row="1" Grid.Column="6" Click="OnFullScreenClicked" MinWidth="0" BorderThickness="0" AutomationProperties.Name="на весь экран">
+                <SymbolIcon Symbol="FullScreen" />
+            </Button>
+        </Grid>
     </Grid>
 </Page>

@@ -253,6 +253,8 @@ namespace Strizh
         public static string SourceCode => T("исходный код", "source code");
         public static string Privacy => T("конфиденциальность", "privacy policy");
         public static string Yes => T("да", "yes");
+        public static string On => T("Вкл.", "On");
+        public static string Off => T("Откл.", "Off");
 
         #endregion
     }

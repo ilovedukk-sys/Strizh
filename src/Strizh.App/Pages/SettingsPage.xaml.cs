@@ -29,6 +29,8 @@ namespace Strizh.App
             QualityBox.SelectedIndex = Math.Max(0, Array.IndexOf(Qualities, Preferences.Quality));
             QualityNote.Text = Texts.QualityNote;
             ViewsText.Text = Texts.TellYouTube;
+            ViewsSwitch.OnContent = HistorySwitch.OnContent = Texts.On; // свои подписи у них на языке телефона
+            ViewsSwitch.OffContent = HistorySwitch.OffContent = Texts.Off;
             ViewsSwitch.IsOn = Preferences.SendsViews;
             ViewsNote.Text = Texts.TellYouTubeNote;
             ResetButton.Content = Texts.ResetFeed;
@@ -53,7 +55,8 @@ namespace Strizh.App
 
         private async void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!_isReady || LanguageBox.SelectedIndex < 0)
+            // Сообщение может прийти и без выбора, а приложение от него открывается заново.
+            if (!_isReady || LanguageBox.SelectedIndex < 0 || Languages[LanguageBox.SelectedIndex] == Preferences.Language)
                 return;
             Preferences.Language = Languages[LanguageBox.SelectedIndex];
             Services.ApplyLanguage();

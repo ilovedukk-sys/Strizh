@@ -61,6 +61,7 @@
     </Compile>
     <Compile Include="Controls\FeedTemplateSelector.cs" />
     <Compile Include="Controls\RemoteImage.cs" />
+    <Compile Include="Controls\TextToVisibility.cs" />
     <Compile Include="Pages\CommentRow.cs" />
     <Compile Include="Pages\IBackHandler.cs" />
     <Compile Include="Pages\Measurements.cs" />

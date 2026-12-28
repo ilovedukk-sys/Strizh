@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.Phone.UI.Input;
@@ -44,6 +45,7 @@ namespace Strizh.App
             var deferral = e.SuspendingOperation.GetDeferral();
             try
             {
+                await Task.Yield(); // открытая страница узнаёт об этом позже, а ей ещё записать, где остановилось видео
                 await Services.SaveAsync();
             }
             finally

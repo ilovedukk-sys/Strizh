@@ -282,4 +282,17 @@ public class LiveTests
             return base.SendAsync(request, cancellation);
         }
     }
+
+    /// <summary>Blender, Google и канал, которого нет: он не должен мешать остальным.</summary>
+    [Fact]
+    public async Task New_videos_of_channels_are_loaded()
+    {
+        var channels = new[] { "UCSMOQeBJ2RAnuFungnQOxLg", "UCK8sQmJBp8GCxrOtXWBpyEA", "UC0000000000000000000000" };
+        var feed = new NewsFeed(_http, null);
+        Assert.True(await feed.RefreshAsync([.. channels.Select(id => new Strizh.Google.Subscription { ChannelId = id, Title = id })], false, DateTime.UtcNow, null, Token));
+        var items = feed.GetItems(DateTime.UtcNow);
+        Log(new Feed { Items = items });
+        Assert.Equal(channels.Take(2).Order(), items.Select(item => item.ChannelId).Distinct().Order());
+        Assert.All(items, item => Assert.True(item.Id.Length == 11 && item.Title != "" && item.Author != "" && item.Details.Contains("назад")));
+    }
 }

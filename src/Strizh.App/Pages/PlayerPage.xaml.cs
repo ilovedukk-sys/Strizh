@@ -36,8 +36,8 @@ namespace Strizh.App
         // Столько ждём, что видео пойдёт с нового места, прежде чем считать, что телефон так не умеет.
         private static readonly TimeSpan SeekLimit = TimeSpan.FromSeconds(10);
 
-        // Если приложение закроется внезапно, потеряется не больше этого.
-        private static readonly TimeSpan RememberPeriod = TimeSpan.FromSeconds(20);
+        // Если телефон внезапно закроет приложение, забудется не больше этого.
+        private static readonly TimeSpan RememberPeriod = TimeSpan.FromMinutes(1);
 
         private static readonly TimeSpan Slack = TimeSpan.FromSeconds(1.5);
 
@@ -669,7 +669,10 @@ namespace Strizh.App
                 _measurements.Play(_position);
                 _reporter?.Show(_position);
                 if (DateTime.UtcNow - _remembered > RememberPeriod)
+                {
                     Remember();
+                    var ignored = Services.SaveAsync(); // видео этого не ждёт
+                }
                 _isMovingLine = true;
                 Line.Value = _position.TotalSeconds;
                 _isMovingLine = false;

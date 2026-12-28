@@ -5,6 +5,8 @@
     xmlns:local="using:Strizh.App">
 
     <Application.Resources>
+        <local:TextToVisibility x:Key="TextToVisibility" />
+
         <Style x:Key="WideRow" TargetType="ListViewItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
@@ -32,7 +34,8 @@
                 </Grid.ColumnDefinitions>
                 <Grid Width="160" Height="90" VerticalAlignment="Top" Background="#40808080">
                     <local:RemoteImage Address="{Binding Picture}" Width="160" Height="90" />
-                    <Border Background="#C0000000" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="5,1,5,2" Margin="0,0,0,4">
+                    <Border Background="#C0000000" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="5,1,5,2" Margin="0,0,0,4"
+                            Visibility="{Binding Badge, Converter={StaticResource TextToVisibility}}">
                         <TextBlock Text="{Binding Badge}" FontSize="14" Foreground="White" />
                     </Border>
                     <!-- Сколько уже просмотрено. -->

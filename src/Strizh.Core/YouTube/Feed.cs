@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
 
 namespace Strizh.YouTube
 {
@@ -11,8 +13,12 @@ namespace Strizh.YouTube
     }
 
     /// <summary>Строка списка: видео, плейлист или канал.</summary>
-    public sealed class FeedItem
+    public sealed class FeedItem : INotifyPropertyChanged
     {
+        private double _watched;
+
+        public event PropertyChangedEventHandler PropertyChanged;
+
         public FeedItemKind Kind { get; internal set; }
 
         public string Id { get; internal set; }
@@ -31,6 +37,79 @@ namespace Strizh.YouTube
 
         /// <summary>Картинка в JPEG, поэтому телефон покажет её сам.</summary>
         public string Picture { get; internal set; }
+
+        /// <summary>Какая часть уже просмотрена, от 0 до 1.</summary>
+        public double Watched
+        {
+            get { return _watched; }
+            set
+            {
+                if (value == _watched)
+                    return;
+                _watched = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Watched)));
+            }
+        }
+
+        /// <summary>Когда вышло, если это известно точно.</summary>
+        internal DateTime Published { get; set; }
+
+        internal long Views { get; set; }
+
+        /// <summary>Видео по тому, что известно на его странице.</summary>
+        public static FeedItem Create(string id, string title, string author, string channel, string length)
+        {
+            return new FeedItem { Id = id, Title = title, Author = author, ChannelId = channel, Badge = length, Picture = PictureOf(id) };
+        }
+
+        internal FeedItem Copy()
+        {
+            return Read(Write());
+        }
+
+        internal Dictionary<string, object> Write()
+        {
+            return Json.Map("kind", Kind == FeedItemKind.Video ? null : Kind.ToString(), "id", Id, "title", Title, "author", Author, "channel", ChannelId, "badge", Badge,
+                "picture", Picture == PictureOf(Id) ? null : Picture, "published", Published == default(DateTime) ? null : Published.Ticks.ToString(CultureInfo.InvariantCulture),
+                "views", Views == 0 ? null : (object)Views);
+        }
+
+        /// <returns>null, если это не видео, не канал и не плейлист.</returns>
+        internal static FeedItem Read(Json saved)
+        {
+            return saved["id"].Text == null || saved["title"].Text == null ? null : Read(name => saved[name].Text);
+        }
+
+        private static FeedItem Read(Dictionary<string, object> fields)
+        {
+            return Read(name =>
+            {
+                object value;
+                return fields.TryGetValue(name, out value) ? Convert.ToString(value, CultureInfo.InvariantCulture) : null;
+            });
+        }
+
+        private static FeedItem Read(Func<string, string> field)
+        {
+            FeedItemKind kind;
+            long published, views;
+            Enum.TryParse(field("kind") ?? "", out kind);
+            long.TryParse(field("published"), out published);
+            long.TryParse(field("views"), out views);
+            var id = field("id");
+            return new FeedItem
+            {
+                Kind = kind,
+                Id = id,
+                Title = field("title"),
+                Author = field("author"),
+                ChannelId = field("channel"),
+                Badge = field("badge"),
+                Picture = field("picture") ?? PictureOf(id),
+                Published = new DateTime(Math.Max(0, Math.Min(DateTime.MaxValue.Ticks, published)), DateTimeKind.Utc),
+                Views = views,
+            };
+        }
 
         internal static string PictureOf(string video)
         {

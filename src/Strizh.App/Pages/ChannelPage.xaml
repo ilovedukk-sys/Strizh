@@ -20,7 +20,7 @@
             <StackPanel Grid.Column="1" Margin="14,0,0,0">
                 <TextBlock x:Name="TitleText" FontSize="24" TextTrimming="CharacterEllipsis" />
                 <TextBlock x:Name="DetailsText" FontSize="15" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
-                <ToggleButton x:Name="SubscribeButton" Content="подписаться" Click="OnSubscribeClicked" Visibility="Collapsed" />
+                <ToggleButton x:Name="SubscribeButton" Click="OnSubscribeClicked" Visibility="Collapsed" />
             </StackPanel>
         </Grid>
         <StackPanel Grid.Row="1" Margin="19,6,19,0">
@@ -28,15 +28,15 @@
             <TextBlock x:Name="Note" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
         </StackPanel>
         <Pivot x:Name="Tabs" Grid.Row="2" HeaderTemplate="{StaticResource SmallHeader}">
-            <PivotItem Header="видео" Margin="19,0,0,0">
-                <ListView x:Name="VideoList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked"
+            <PivotItem x:Name="VideoTab" Margin="19,0,0,0">
+                <ListView x:Name="VideoList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked" Holding="OnItemHeld"
                           ItemTemplate="{StaticResource CardRow}" ItemContainerStyle="{StaticResource WideRow}" />
             </PivotItem>
-            <PivotItem Header="плейлисты" Margin="19,0,0,0">
+            <PivotItem x:Name="PlaylistTab" Margin="19,0,0,0">
                 <ListView x:Name="PlaylistList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked"
                           ItemTemplate="{StaticResource CardRow}" ItemContainerStyle="{StaticResource WideRow}" />
             </PivotItem>
-            <PivotItem Header="о канале" Margin="19,0,19,0">
+            <PivotItem x:Name="AboutTab" Margin="19,0,19,0">
                 <ScrollViewer>
                     <TextBlock x:Name="AboutText" FontSize="17" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,0,0,24" />
                 </ScrollViewer>

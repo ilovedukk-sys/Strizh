@@ -21,10 +21,10 @@ namespace Strizh.App
 
         internal CommentRow(Comment comment)
         {
-            Author = comment.IsCreator ? comment.Author + " · автор" : comment.Author;
+            Author = comment.IsCreator ? comment.Author + " · " + Texts.Creator : comment.Author;
             Picture = comment.Picture;
             Text = comment.Text;
-            Details = comment.Date + (comment.Likes == null ? "" : " · нравится: " + comment.Likes);
+            Details = comment.Date + (comment.Likes == null ? "" : " · " + Texts.Likes(comment.Likes));
             _count = comment.ReplyCount;
             _next = comment.Replies;
         }
@@ -47,7 +47,7 @@ namespace Strizh.App
         /// <summary>Подпись под комментарием; пустая, если загружать больше нечего.</summary>
         public string More
         {
-            get { return _isLoading ? "загрузка…" : _next == null ? "" : _answers.Count > 0 ? "ещё ответы" : "ответы" + (_count == null ? "" : ": " + _count); }
+            get { return _isLoading ? Texts.Loading : _next == null ? "" : _answers.Count > 0 ? Texts.MoreReplies : Texts.Replies(_count); }
         }
 
         internal async Task LoadAnswersAsync()

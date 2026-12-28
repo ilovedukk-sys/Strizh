@@ -61,6 +61,7 @@ namespace Strizh.App
             foreach (var item in feed.Items)
                 if (_known.Add(item.Kind + item.Id))
                 {
+                    item.Watched = Services.Library.ShareOf(item.Id);
                     Add(item);
                     count++;
                 }

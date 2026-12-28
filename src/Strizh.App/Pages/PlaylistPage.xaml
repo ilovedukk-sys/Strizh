@@ -15,7 +15,7 @@
             <ProgressBar x:Name="Progress" IsIndeterminate="True" Visibility="Collapsed" />
             <TextBlock x:Name="Note" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
         </StackPanel>
-        <ListView x:Name="VideoList" Grid.Row="1" Margin="19,0,0,0" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked"
+        <ListView x:Name="VideoList" Grid.Row="1" Margin="19,0,0,0" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked" Holding="OnItemHeld"
                   ItemTemplate="{StaticResource CardRow}" ItemContainerStyle="{StaticResource WideRow}" />
     </Grid>
 </Page>

@@ -6,6 +6,7 @@ using Strizh.YouTube;
 using Windows.Graphics.Display;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Navigation;
 
 namespace Strizh.App
@@ -13,8 +14,6 @@ namespace Strizh.App
     /// <summary>Канал: видео, плейлисты и подписка.</summary>
     public sealed partial class ChannelPage : Page
     {
-        private const int PlaylistTab = 1;
-
         private string _id;
         private string _subscription;
         private bool _arePlaylistsLoaded;
@@ -23,6 +22,9 @@ namespace Strizh.App
         {
             InitializeComponent();
             NavigationCacheMode = NavigationCacheMode.Enabled; // чтобы возврат из видео не загружал список заново
+            VideoTab.Header = Texts.Videos;
+            PlaylistTab.Header = Texts.Playlists;
+            AboutTab.Header = Texts.AboutChannel;
             Tabs.SelectionChanged += OnTabChanged;
         }
 
@@ -31,7 +33,10 @@ namespace Strizh.App
             DisplayInformation.AutoRotationPreferences = DisplayOrientations.Portrait;
             var id = (string)e.Parameter;
             if (id == _id)
+            {
+                Navigation.RefreshWatched(VideoList);
                 return;
+            }
             _id = id;
             _arePlaylistsLoaded = false;
             Tabs.SelectedIndex = 0;
@@ -44,31 +49,36 @@ namespace Strizh.App
                 var page = await Services.YouTube.GetChannelAsync(id, CancellationToken.None);
                 TitleText.Text = page.Title;
                 DetailsText.Text = page.Details;
-                AboutText.Text = page.Description.Length == 0 ? "Автор ничего о канале не написал." : page.Description;
+                AboutText.Text = page.Description.Length == 0 ? Texts.NoAbout : page.Description;
                 Picture.Address = page.Picture;
                 VideoList.ItemsSource = new FeedList(page.Items, next => Services.YouTube.GetMoreAsync(next, CancellationToken.None));
                 if (page.Items.Items.Count == 0)
-                    Note.Text = "Обычных видео на канале нет.";
+                    Note.Text = Texts.NoVideos;
             });
             await ShowSubscriptionAsync(id);
         }
 
         private async void OnTabChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (Tabs.SelectedIndex != PlaylistTab || _arePlaylistsLoaded || _id == null)
+            if (Tabs.SelectedItem != PlaylistTab || _arePlaylistsLoaded || _id == null)
                 return;
             _arePlaylistsLoaded = await Navigation.RunAsync(Progress, Note, async () =>
             {
                 var page = await Services.YouTube.GetChannelPlaylistsAsync(_id, CancellationToken.None);
                 PlaylistList.ItemsSource = new FeedList(page.Items, next => Services.YouTube.GetMoreAsync(next, CancellationToken.None));
                 if (page.Items.Items.Count == 0)
-                    Note.Text = "Плейлистов на канале нет.";
+                    Note.Text = Texts.NoChannelPlaylists;
             });
         }
 
         private void OnItemClicked(object sender, ItemClickEventArgs e)
         {
             Navigation.Open(Frame, (FeedItem)e.ClickedItem);
+        }
+
+        private void OnItemHeld(object sender, HoldingRoutedEventArgs e)
+        {
+            Navigation.ShowMenu(Frame, e);
         }
 
         #region Подписка
@@ -95,7 +105,7 @@ namespace Strizh.App
         private void ShowSubscribed()
         {
             SubscribeButton.IsChecked = _subscription != null;
-            SubscribeButton.Content = _subscription != null ? "вы подписаны" : "подписаться";
+            SubscribeButton.Content = _subscription != null ? Texts.Subscribed : Texts.Subscribe;
         }
 
         private async void OnSubscribeClicked(object sender, RoutedEventArgs e)
@@ -110,6 +120,7 @@ namespace Strizh.App
                     await Services.Google.UnsubscribeAsync(_subscription, CancellationToken.None);
                     _subscription = null;
                 }
+                Services.ForgetSubscriptions();
             });
             ShowSubscribed(); // если не вышло, кнопка вернётся в прежний вид
             SubscribeButton.IsEnabled = true;

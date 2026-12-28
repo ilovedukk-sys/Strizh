@@ -69,6 +69,17 @@ namespace Strizh.YouTube
             }
         }
 
+        /// <summary>Начинает новый сеанс: YouTube забывает всё, что в этом приложении смотрели.</summary>
+        public void Reset()
+        {
+            lock (_lock)
+            {
+                _visitor = null;
+                _cookies.Clear();
+            }
+            Changed?.Invoke();
+        }
+
         internal void AddTo(HttpRequestMessage request)
         {
             string cookies;

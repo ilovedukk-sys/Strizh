@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Strizh.Google;
 using Strizh.YouTube;
 using Windows.UI.Xaml;
+using Windows.UI.Xaml.Automation;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
 
@@ -12,8 +13,6 @@ namespace Strizh.App
     /// <summary>То, что под видео: описание, похожие, комментарии и отметки.</summary>
     public sealed partial class PlayerPage
     {
-        private const int CommentTab = 2;
-
         private VideoPage _page;
         private Rating _rating;
 
@@ -25,7 +24,7 @@ namespace Strizh.App
                 var page = await Services.YouTube.GetPageAsync(_id, _closed.Token);
                 _page = page;
                 TitleText.Text = page.Title.Length == 0 ? TitleText.Text : page.Title;
-                ViewsText.Text = Join(page.Views, page.Date, page.Likes == null ? null : "нравится: " + page.Likes);
+                ViewsText.Text = Join(page.Views, page.Date, page.Likes == null ? null : Texts.Likes(page.Likes));
                 AuthorText.Text = page.ChannelTitle;
                 SubscribersText.Text = page.Subscribers ?? "";
                 ChannelPicture.Address = page.ChannelPicture;
@@ -36,7 +35,7 @@ namespace Strizh.App
             catch (Exception e)
             {
                 if (!_closed.IsCancellationRequested)
-                    DescriptionText.Text = "Описание не загрузилось. " + Navigation.Explain(e);
+                    DescriptionText.Text = Texts.NoDescription(Navigation.Explain(e));
             }
             await LoadMarksAsync();
         }
@@ -55,6 +54,48 @@ namespace Strizh.App
             Navigation.OpenChannel(Frame, _page?.ChannelId);
         }
 
+        private void OnRelatedHeld(object sender, HoldingRoutedEventArgs e)
+        {
+            Navigation.ShowMenu(Frame, e);
+        }
+
+        /// <summary>Надписи, которые не зависят от видео.</summary>
+        private void ShowTexts()
+        {
+            AboutTab.Header = Texts.Description;
+            RelatedTab.Header = Texts.Related;
+            CommentTab.Header = Texts.Comments;
+            QualityTab.Header = Texts.Quality;
+            LaterButton.Content = Texts.LaterButton;
+            ShareButton.Content = Texts.Share;
+            SaveButton.Content = Texts.ToPlaylist;
+            AutoButton.Content = Texts.Auto;
+            // Это прочтёт экранный диктор: сами кнопки — значки.
+            AutomationProperties.SetName(LikeButton, Texts.Like);
+            AutomationProperties.SetName(DislikeButton, Texts.Dislike);
+            AutomationProperties.SetName(BackButton, Texts.Back10);
+            AutomationProperties.SetName(ForwardButton, Texts.Forward10);
+            AutomationProperties.SetName(CaptionButton, Texts.Captions);
+            AutomationProperties.SetName(FullScreenButton, Texts.FullScreen);
+        }
+
+        /// <summary>Видео, каким его стоит запомнить: в списке могли знать о нём меньше, чем известно теперь.</summary>
+        private FeedItem Describe()
+        {
+            var length = _video != null && _video.Length > TimeSpan.Zero ? Clock(_video.Length) : _item.Badge;
+            return FeedItem.Create(_id, TitleText.Text.Length > 0 ? TitleText.Text : _item.Title, _page?.ChannelTitle ?? _video?.Author ?? _item.Author, _page?.ChannelId ?? _item.ChannelId, length);
+        }
+
+        private void OnLaterClicked(object sender, RoutedEventArgs e)
+        {
+            Navigation.SetLater(Describe(), LaterButton.IsChecked == true);
+        }
+
+        private void OnShareClicked(object sender, RoutedEventArgs e)
+        {
+            Navigation.Share(Describe());
+        }
+
         private void OnRelatedClicked(object sender, ItemClickEventArgs e)
         {
             Navigation.Open(Frame, (FeedItem)e.ClickedItem);
@@ -68,18 +109,18 @@ namespace Strizh.App
         // Комментарии нужны не всем, поэтому загружаются, только когда их открыли.
         private async Task LoadCommentsAsync()
         {
-            if (Panel.SelectedIndex != CommentTab || _page == null || CommentList.Items.Count > 0)
+            if (Panel.SelectedItem != CommentTab || _page == null || CommentList.Items.Count > 0)
                 return;
             if (_page.Comments == null)
             {
-                CommentNote.Text = "Комментарии к этому видео отключены.";
+                CommentNote.Text = Texts.CommentsOff;
                 return;
             }
             await Navigation.RunAsync(CommentProgress, CommentNote, async () =>
             {
                 var comments = await Services.YouTube.GetCommentsAsync(_page.Comments, _closed.Token);
                 CommentList.ItemsSource = new CommentList(comments);
-                CommentNote.Text = comments.Comments.Count == 0 ? "Комментариев пока нет." : comments.Count ?? "";
+                CommentNote.Text = comments.Comments.Count == 0 ? Texts.NoComments : comments.Count ?? "";
             });
         }
 
@@ -141,7 +182,7 @@ namespace Strizh.App
                 var playlists = await Services.Google.GetPlaylistsAsync(null, _closed.Token);
                 if (playlists.Items.Count == 0)
                 {
-                    MarkNote.Text = "Своих плейлистов в аккаунте нет: создайте их на сайте YouTube.";
+                    MarkNote.Text = Texts.CreatePlaylist;
                     return;
                 }
                 var menu = new MenuFlyout();
@@ -151,7 +192,7 @@ namespace Strizh.App
                     item.Click += async (s, a) => await MarkAsync(async () =>
                     {
                         await Services.Google.AddToPlaylistAsync(playlist.Id, _id, CancellationToken.None);
-                        MarkNote.Text = "Добавлено в «" + playlist.Title + "».";
+                        MarkNote.Text = Texts.AddedTo(playlist.Title);
                     });
                     menu.Items.Add(item);
                 }

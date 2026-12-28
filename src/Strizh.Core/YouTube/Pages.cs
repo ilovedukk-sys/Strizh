@@ -110,7 +110,7 @@ namespace Strizh.YouTube
                 };
             var header = answer["header"]["pageHeaderRenderer"];
             if (!header.Exists && items.Items.Count == 0)
-                throw new YouTubeException(FeedReader.TextOf(answer["alerts"].Find("text")) ?? "YouTube не показал эту страницу");
+                throw new YouTubeException(FeedReader.TextOf(answer["alerts"].Find("text")) ?? Texts.NoPage);
             var details = new List<string>();
             foreach (var row in header["content"]["pageHeaderViewModel"]["metadata"]["contentMetadataViewModel"]["metadataRows"].Items)
                 foreach (var part in row["metadataParts"].Items)

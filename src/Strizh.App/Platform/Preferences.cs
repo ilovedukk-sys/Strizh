@@ -16,6 +16,27 @@ namespace Strizh.App
             get { return ApplicationData.Current.LocalSettings.Values; }
         }
 
+        /// <summary>Язык приложения: ru или en; null — как в телефоне.</summary>
+        public static string Language
+        {
+            get { return Values["language"] as string; }
+            set { Values["language"] = value; }
+        }
+
+        /// <summary>Рассказывать YouTube, что смотрят: по этому он подбирает ленту.</summary>
+        public static bool SendsViews
+        {
+            get { return Values["sendsViews"] as bool? ?? true; }
+            set { Values["sendsViews"] = value; }
+        }
+
+        /// <summary>Вести историю на телефоне.</summary>
+        public static bool KeepsHistory
+        {
+            get { return Values["keepsHistory"] as bool? ?? true; }
+            set { Values["keepsHistory"] = value; }
+        }
+
         /// <summary>Выбранное качество; 0 — по скорости сети.</summary>
         public static int Quality
         {

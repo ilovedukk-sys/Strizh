@@ -109,10 +109,10 @@ namespace Strizh.App
 
         public string Describe()
         {
-            return (_answer > TimeSpan.Zero ? "ответ YouTube " + _answer.TotalSeconds.ToString("0.0") + " с, " : "") + "начало через " + _opened.TotalSeconds.ToString("0.0") + " с"
-                + "\nпросмотрено " + PlayerPage.Clock(_watched + _playing.Elapsed) + ", остановок " + _stops + " на " + _waiting.Elapsed.TotalSeconds.ToString("0.0") + " с"
-                + "\nподряд идёт " + PlayerPage.Clock(_playing.Elapsed) + ", расхождение с часами " + (_shown - _playing.Elapsed).TotalSeconds.ToString("+0.0;-0.0;0.0") + " с"
-                + "\nперемотка " + (_sought > TimeSpan.Zero ? "около " + _sought.TotalSeconds.ToString("0") + " с" : "ещё не измерена") + (_lowered > 0 ? ", качество снижено до " + _lowered + "p" : "");
+            return (_answer > TimeSpan.Zero ? Texts.StatsAnswer(_answer.TotalSeconds) : "") + Texts.StatsStart(_opened.TotalSeconds)
+                + "\n" + Texts.StatsWatched(PlayerPage.Clock(_watched + _playing.Elapsed), _stops, _waiting.Elapsed.TotalSeconds)
+                + "\n" + Texts.StatsClock(PlayerPage.Clock(_playing.Elapsed), (_shown - _playing.Elapsed).TotalSeconds)
+                + "\n" + Texts.StatsSeek(_sought.TotalSeconds) + (_lowered > 0 ? Texts.StatsLowered(_lowered) : "");
         }
     }
 }

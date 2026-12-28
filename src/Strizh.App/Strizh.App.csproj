@@ -47,6 +47,15 @@
     <Compile Include="Pages\PlaylistPage.xaml.cs">
       <DependentUpon>PlaylistPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Pages\ChannelsPage.xaml.cs">
+      <DependentUpon>ChannelsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\LibraryPage.xaml.cs">
+      <DependentUpon>LibraryPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Pages\SettingsPage.xaml.cs">
+      <DependentUpon>SettingsPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Pages\PlayerPage.xaml.cs">
       <DependentUpon>PlayerPage.xaml</DependentUpon>
     </Compile>
@@ -80,6 +89,18 @@
       <SubType>Designer</SubType>
     </Page>
     <Page Include="Pages\PlaylistPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\ChannelsPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\LibraryPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Page Include="Pages\SettingsPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
@@ -117,7 +138,7 @@
   </PropertyGroup>
   <Target Name="NumberManifest" BeforeTargets="_ValidatePresenceOfAppxManifestItems">
     <Copy SourceFiles="Package.appxmanifest" DestinationFiles="$(NumberedManifest)" />
-    <XmlPoke XmlInputPath="$(NumberedManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version" Value="0.3.1.$(BuildNumber)" />
+    <XmlPoke XmlInputPath="$(NumberedManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version" Value="0.4.0.$(BuildNumber)" />
     <ItemGroup>
       <AppxManifest Remove="@(AppxManifest)" />
       <AppxManifest Include="$(NumberedManifest)" />

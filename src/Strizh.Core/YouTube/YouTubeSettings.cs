@@ -83,7 +83,7 @@ namespace Strizh.YouTube
         public static YouTubeSettings Parse(string text)
         {
             if (text == null || text.Length > MaxLength)
-                throw Wrong("размер");
+                throw Wrong("size");
             var json = Json.Parse(text);
             if (json["format"].Number != Format)
                 throw Wrong("format");
@@ -119,16 +119,16 @@ namespace Strizh.YouTube
         private static string Check(string value)
         {
             if (string.IsNullOrEmpty(value) || value.Length > 300)
-                throw Wrong("значение");
+                throw Wrong("value");
             foreach (var letter in value)
                 if (letter < ' ' || letter > '~')
-                    throw Wrong("значение");
+                    throw Wrong("value");
             return value;
         }
 
         private static FormatException Wrong(string what)
         {
-            return new FormatException("Настройки клиентов YouTube не подходят: " + what);
+            return new FormatException(Texts.BadSettings(what));
         }
     }
 }

@@ -30,6 +30,14 @@ namespace Strizh.App
             frame.Navigate(typeof(MainPage));
         }
 
+        /// <summary>Открывает приложение заново с главной: страницы, открытые раньше, остались бы на прежнем языке.</summary>
+        internal static void ShowStart()
+        {
+            var frame = new Frame();
+            Window.Current.Content = frame;
+            frame.Navigate(typeof(MainPage));
+        }
+
         // Система даёт на это несколько секунд, потом замораживает приложение, а может и закрыть его совсем.
         private async void OnSuspending(object sender, SuspendingEventArgs e)
         {
@@ -66,7 +74,7 @@ namespace Strizh.App
             e.Handled = true;
             try
             {
-                await new MessageDialog(e.Message, "Ошибка в «Стриже»").ShowAsync();
+                await new MessageDialog(e.Message, Texts.AppError).ShowAsync();
             }
             catch (Exception)
             {

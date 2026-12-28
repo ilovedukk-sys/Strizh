@@ -280,7 +280,7 @@ namespace Strizh
 
         private static FormatException Wrong(int position)
         {
-            return new FormatException("Это не JSON: ошибка в знаке " + position);
+            return new FormatException(Texts.BadJson(position));
         }
 
         #endregion
@@ -308,6 +308,7 @@ namespace Strizh
         {
             var map = value as Dictionary<string, object>;
             var text = value as string;
+            var list = value as List<object>;
             if (map != null)
             {
                 var separator = "{";
@@ -323,6 +324,17 @@ namespace Strizh
             }
             else if (text != null)
                 WriteString(to, text);
+            else if (list != null)
+            {
+                to.Append('[');
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (i > 0)
+                        to.Append(',');
+                    Write(to, list[i]);
+                }
+                to.Append(']');
+            }
             else if (value is bool)
                 to.Append((bool)value ? "true" : "false");
             else

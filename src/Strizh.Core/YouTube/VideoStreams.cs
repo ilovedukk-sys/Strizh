@@ -22,7 +22,7 @@ namespace Strizh.YouTube
             var picture = video.FindVideo(maxHeight);
             var sound = video.FindAudio();
             if (picture == null || sound == null)
-                throw new YouTubeException(video.IsLive ? "Эфиры пока не поддерживаются" : "У этого видео нет дорожек, которые понимает телефон");
+                throw new YouTubeException(video.IsLive ? Texts.LiveUnsupported : Texts.NoSuitableTracks);
             Picture = new TrackReader(http, picture, RenewAsync, meter);
             Sound = new TrackReader(http, sound, RenewAsync, meter);
         }
@@ -72,7 +72,7 @@ namespace Strizh.YouTube
                 var video = await _client.OpenAsync(_video.Id, _video.Client, cancellation).ConfigureAwait(false);
                 var format = video.Find(refused.Itag, refused.Version);
                 if (format == null)
-                    throw new YouTubeException("Ссылка устарела, а новой для этого качества YouTube не дал");
+                    throw new YouTubeException(Texts.LinkExpired);
                 _video = video;
                 return format;
             }

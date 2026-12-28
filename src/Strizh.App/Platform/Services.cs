@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,9 @@ namespace Strizh.App
         private static readonly SecretFile SessionFile = new SecretFile("session");
         private static readonly SecretFile AccountFile = new SecretFile("account");
         private static readonly SecretFile SettingsFile = new SecretFile("clients");
+        private static readonly SecretFile LibraryFile = new SecretFile("library");
+        private static readonly SecretFile NewsFile = new SecretFile("news");
+        private static IReadOnlyList<Subscription> _subscriptions;
         private static volatile bool _isChanged;
 
         /// <summary>Система не знает нынешних сертификатов Google, поэтому все соединения, даже за картинками, идут через Golub.Tls.</summary>
@@ -29,8 +33,17 @@ namespace Strizh.App
         /// <summary>null, если приложение собрано без ключа Google.</summary>
         public static GoogleAccount Google { get; private set; }
 
-        /// <summary>Язык телефона, например ru.</summary>
-        public static string Language { get; } = GlobalizationPreferences.Languages[0].Split('-')[0];
+        /// <summary>История и «посмотреть позже» на этом телефоне.</summary>
+        public static Library Library { get; private set; }
+
+        /// <summary>Новые видео подписок.</summary>
+        public static NewsFeed News { get; private set; }
+
+        /// <summary>Язык, на котором YouTube присылает названия и подписи: выбранный в настройках или язык телефона.</summary>
+        public static string Language
+        {
+            get { return Preferences.Language ?? GlobalizationPreferences.Languages[0].Split('-')[0]; }
+        }
 
         public static bool IsSignedIn
         {
@@ -41,13 +54,56 @@ namespace Strizh.App
         {
             if (YouTube != null)
                 return;
+            ApplyLanguage();
             var session = YouTubeSession.Load(await SessionFile.ReadAsync());
             session.Changed += () => _isChanged = true;
             YouTube = new YouTubeClient(Http, session, Language, GlobalizationPreferences.HomeGeographicRegion, await ReadSettingsAsync());
             if (GoogleKey.Id.Length > 0)
                 Google = new GoogleAccount(Http, GoogleKey.Id, GoogleKey.Secret, await AccountFile.ReadAsync());
+            Library = Library.Load(await LibraryFile.ReadAsync());
+            News = new NewsFeed(Http, await NewsFile.ReadAsync());
             var ignored = RefreshSettingsAsync(false); // запуск этого не ждёт
         }
+
+        /// <summary>Применяет язык из настроек. Открытые страницы после этого надо создать заново.</summary>
+        public static void ApplyLanguage()
+        {
+            Texts.IsRussian = Language == "ru";
+            if (YouTube != null)
+                YouTube.Language = Language;
+        }
+
+        #region Подписки
+
+        /// <summary>Каналы, на которые подписан пользователь. За запуск у Google они спрашиваются один раз.</summary>
+        public static async Task<IReadOnlyList<Subscription>> GetSubscriptionsAsync(bool isFresh)
+        {
+            if (_subscriptions == null || isFresh)
+                _subscriptions = await Google.GetSubscriptionsAsync(CancellationToken.None);
+            return _subscriptions;
+        }
+
+        /// <summary>Подписка изменилась или из аккаунта вышли.</summary>
+        public static void ForgetSubscriptions()
+        {
+            _subscriptions = null;
+        }
+
+        public static async Task SaveNewsAsync()
+        {
+            if (!News.IsChanged)
+                return;
+            try
+            {
+                await NewsFile.WriteAsync(News.Save());
+            }
+            catch (Exception)
+            {
+                // Без сохранённого списка он в следующий раз просто загрузится заново.
+            }
+        }
+
+        #endregion
 
         #region Настройки клиентов YouTube
 
@@ -96,9 +152,18 @@ namespace Strizh.App
 
         #endregion
 
-        /// <summary>Сохраняет сеанс, если он изменился. Ошибка записи не повод закрываться: в худшем случае лента начнётся заново.</summary>
+        /// <summary>Сохраняет сеанс и историю, если они изменились. Ошибка записи не повод закрываться.</summary>
         public static async Task SaveAsync()
         {
+            if (Library != null && Library.IsChanged)
+                try
+                {
+                    await LibraryFile.WriteAsync(Library.Save());
+                }
+                catch (Exception)
+                {
+                    // Сохранится в следующий раз, когда что-нибудь посмотрят.
+                }
             if (!_isChanged)
                 return;
             _isChanged = false;

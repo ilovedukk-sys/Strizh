@@ -11,7 +11,7 @@ namespace Strizh.Media
     public sealed class LinkRefusedException : Exception
     {
         public LinkRefusedException(HttpStatusCode status)
-            : base("YouTube не отдаёт видео: ответ " + (int)status)
+            : base(Texts.LinkRefused((int)status))
         {
         }
     }
@@ -38,7 +38,7 @@ namespace Strizh.Media
                         throw new LinkRefusedException(status);
                     // Ответ 200 означал бы файл с самого начала, а не ту часть, о которой просили.
                     if (status != HttpStatusCode.PartialContent)
-                        throw new HttpRequestException("Сервер видео ответил " + (int)status);
+                        throw new HttpRequestException(Texts.VideoServer((int)status));
 
                     var data = new byte[size];
                     var count = 0;
@@ -47,7 +47,7 @@ namespace Strizh.Media
                         {
                             var read = await body.ReadAsync(data, count, Math.Min(Step, size - count), cancellation).ConfigureAwait(false);
                             if (read == 0)
-                                throw new IOException("Сервер видео прислал меньше, чем обещал");
+                                throw new IOException(Texts.VideoCut);
                             count += read;
                         }
                     return data;

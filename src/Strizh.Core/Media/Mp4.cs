@@ -28,9 +28,9 @@ namespace Strizh.Media
                 else if (box.Type == Sidx)
                     segments = ReadIndex(data, box);
             if (track.Timescale == 0 || (track.IsVideo ? track.Start : track.AudioConfig) == null)
-                throw new FormatException("В начале файла нет описания дорожки H.264 или AAC");
+                throw new FormatException(Texts.NoTrack);
             if (segments == null || segments.Length == 0)
-                throw new FormatException("В начале файла нет оглавления");
+                throw new FormatException(Texts.NoIndex);
             return track;
         }
 
@@ -200,7 +200,7 @@ namespace Strizh.Media
             {
                 var size = U32(data, position);
                 if (size > int.MaxValue)
-                    throw new FormatException("Оглавление ссылается на другое оглавление"); // так бывает, но не у YouTube
+                    throw new FormatException(Texts.NestedIndex); // так бывает, но не у YouTube
                 var duration = U32(data, position + 4);
                 segments[i] = new Segment { Offset = offset, Size = (int)size, Start = scale.TimeOf(time) };
                 offset += size;
@@ -246,7 +246,7 @@ namespace Strizh.Media
                     if (reader.Next() != track.Id)
                         return; // чужая дорожка
                     if ((options & 1) != 0)
-                        throw new FormatException("Место данных отсчитано от начала файла, а не куска");
+                        throw new FormatException(Texts.AbsoluteOffset);
                     if ((options & 2) != 0)
                         reader.Next();
                     if ((options & 8) != 0)
@@ -408,7 +408,7 @@ namespace Strizh.Media
 
         private static FormatException Damaged()
         {
-            return new FormatException("Файл MP4 повреждён");
+            return new FormatException(Texts.DamagedVideo);
         }
 
         private static int U16(byte[] data, int at)

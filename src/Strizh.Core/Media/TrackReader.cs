@@ -196,7 +196,7 @@ namespace Strizh.Media
                     var data = await LoadAsync(() => _segments[index], cancellation).ConfigureAwait(false);
                     var packets = Mp4.ReadSegment(Track, data);
                     if (packets.Count == 0)
-                        throw new FormatException("В куске видео нет кадров");
+                        throw new FormatException(Texts.EmptySegment);
                     Add(loading, packets, from, segment.Start + segment.Duration);
                 }
                 Finish(loading, null);
@@ -265,7 +265,7 @@ namespace Strizh.Media
             var track = Mp4.ReadHeader(data, out segments);
             foreach (var segment in segments)
                 if (segment.Size <= 0 || segment.Offset + segment.Size > format.Size)
-                    throw new FormatException("Оглавление видео не сходится с размером файла");
+                    throw new FormatException(Texts.WrongIndex);
             Track = track;
             _segments = segments;
         }
@@ -324,7 +324,7 @@ namespace Strizh.Media
             // Обычно это тот же файл на другом сервере. Если автор успел его заменить, прежнее оглавление уже не подходит, а место
             // в новом пришлось бы искать по времени: такое видео проще открыть заново.
             if (_segments != null && (format.Size != refused.Size || format.Version != refused.Version))
-                throw new FormatException("Видео изменилось, пока его смотрели");
+                throw new FormatException(Texts.VideoChanged);
         }
 
         // Отмена без нашей просьбы — это истёкшее время HttpClient.

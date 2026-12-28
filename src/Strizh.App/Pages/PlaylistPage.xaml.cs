@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Strizh.YouTube;
 using Windows.Graphics.Display;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Navigation;
 
 namespace Strizh.App
@@ -24,7 +25,10 @@ namespace Strizh.App
             DisplayInformation.AutoRotationPreferences = DisplayOrientations.Portrait;
             var address = (PlaylistAddress)e.Parameter;
             if (address == _address && VideoList.Items.Count > 0)
+            {
+                Navigation.RefreshWatched(VideoList);
                 return;
+            }
             _address = address;
             TitleText.Text = address.Title ?? "";
             DetailsText.Text = "";
@@ -49,8 +53,13 @@ namespace Strizh.App
                 }
                 VideoList.ItemsSource = new FeedList(feed, load);
                 if (feed.Items.Count == 0)
-                    Note.Text = "Здесь пусто.";
+                    Note.Text = Texts.NothingHere;
             });
+        }
+
+        private void OnItemHeld(object sender, HoldingRoutedEventArgs e)
+        {
+            Navigation.ShowMenu(Frame, e);
         }
 
         private void OnItemClicked(object sender, ItemClickEventArgs e)

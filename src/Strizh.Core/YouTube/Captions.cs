@@ -120,7 +120,7 @@ namespace Strizh.YouTube
             }
             catch (XmlException e)
             {
-                throw new FormatException("YouTube прислал непонятные субтитры", e);
+                throw new FormatException(Texts.BadCaptions, e);
             }
             lines.Sort((a, b) => a.Start.CompareTo(b.Start));
             return new Captions(lines);

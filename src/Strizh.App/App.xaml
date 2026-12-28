@@ -9,6 +9,16 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
 
+        <!-- Строка меню во всю ширину. -->
+        <Style x:Key="MenuRow" TargetType="Button">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0,6,0,6" />
+            <Setter Property="FontSize" Value="24" />
+            <Setter Property="FontWeight" Value="Normal" />
+        </Style>
+
         <DataTemplate x:Key="SmallHeader">
             <TextBlock Text="{Binding}" FontSize="24" Margin="0,8,0,4" />
         </DataTemplate>
@@ -22,9 +32,11 @@
                 </Grid.ColumnDefinitions>
                 <Grid Width="160" Height="90" VerticalAlignment="Top" Background="#40808080">
                     <local:RemoteImage Address="{Binding Picture}" Width="160" Height="90" />
-                    <Border Background="#C0000000" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="5,1,5,2">
+                    <Border Background="#C0000000" HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="5,1,5,2" Margin="0,0,0,4">
                         <TextBlock Text="{Binding Badge}" FontSize="14" Foreground="White" />
                     </Border>
+                    <!-- Сколько уже просмотрено. -->
+                    <ProgressBar Value="{Binding Watched}" Maximum="1" VerticalAlignment="Bottom" Background="Transparent" Foreground="{ThemeResource PhoneAccentBrush}" />
                 </Grid>
                 <StackPanel Grid.Column="1" Margin="12,-4,0,0">
                     <TextBlock Text="{Binding Title}" FontSize="18" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" />

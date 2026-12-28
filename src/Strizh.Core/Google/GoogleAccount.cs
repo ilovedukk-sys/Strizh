@@ -132,7 +132,7 @@ namespace Strizh.Google
                 {
                     ThrowIfRefused(answer);
                     if (answer["refresh_token"].Text == null)
-                        throw new GoogleException("no_refresh_token", "Google не дал постоянного доступа");
+                        throw new GoogleException("no_refresh_token", Texts.NoPermanentAccess);
                     RefreshToken = answer["refresh_token"].Text;
                     Remember(answer);
                     return;
@@ -162,7 +162,7 @@ namespace Strizh.Google
             if (_accessToken != null && DateTime.UtcNow < _expires)
                 return _accessToken;
             if (RefreshToken == null)
-                throw new GoogleException("signed_out", "Нужно войти в аккаунт Google");
+                throw new GoogleException("signed_out", Texts.SignInNeeded);
             var answer = await PostAsync("https://oauth2.googleapis.com/token", cancellation, "client_id", _clientId, "client_secret", _clientSecret,
                 "refresh_token", RefreshToken, "grant_type", "refresh_token").ConfigureAwait(false);
             if (answer["error"].Text == "invalid_grant")
@@ -334,10 +334,10 @@ namespace Strizh.Google
                         continue;
                     }
                     var reason = answer["error"]["errors"][0]["reason"].Text;
-                    throw new GoogleException(reason, reason == "quotaExceeded" ? "На сегодня лимит запросов к YouTube исчерпан"
-                        : reason == "accessNotConfigured" ? "В проекте Google Cloud не включён YouTube Data API v3"
-                        : reason == "youtubeSignupRequired" ? "У этого аккаунта Google ещё нет канала YouTube: создайте его на сайте"
-                        : answer["error"]["message"].Text ?? "Google отказал");
+                    throw new GoogleException(reason, reason == "quotaExceeded" ? Texts.QuotaExceeded
+                        : reason == "accessNotConfigured" ? Texts.ApiDisabled
+                        : reason == "youtubeSignupRequired" ? Texts.NoChannel
+                        : answer["error"]["message"].Text ?? Texts.GoogleRefused);
                 }
         }
 
@@ -362,7 +362,7 @@ namespace Strizh.Google
                 }
                 catch (FormatException e)
                 {
-                    throw new HttpRequestException("Google прислал непонятный ответ с кодом " + (int)response.StatusCode, e);
+                    throw new HttpRequestException(Texts.GoogleUnclear((int)response.StatusCode), e);
                 }
             }
         }
@@ -371,10 +371,10 @@ namespace Strizh.Google
         {
             var error = answer["error"].Text;
             if (error != null)
-                throw new GoogleException(error, error == "access_denied" ? "Вы не дали приложению доступ"
-                    : error == "expired_token" ? "Код устарел: запросите новый"
-                    : error == "invalid_client" || error == "unauthorized_client" ? "Ключ Google не подошёл: нужен тип «TVs and Limited Input devices»"
-                    : error == "invalid_grant" ? "Доступ отозван: войдите ещё раз"
+                throw new GoogleException(error, error == "access_denied" ? Texts.AccessDenied
+                    : error == "expired_token" ? Texts.CodeExpired
+                    : error == "invalid_client" || error == "unauthorized_client" ? Texts.WrongKey
+                    : error == "invalid_grant" ? Texts.AccessRevoked
                     : answer["error_description"].Text ?? error);
         }
     }

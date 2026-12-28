@@ -36,6 +36,9 @@ namespace Strizh.App
         // Столько ждём, что видео пойдёт с нового места, прежде чем считать, что телефон так не умеет.
         private static readonly TimeSpan SeekLimit = TimeSpan.FromSeconds(10);
 
+        // Если приложение закроется внезапно, потеряется не больше этого.
+        private static readonly TimeSpan RememberPeriod = TimeSpan.FromSeconds(20);
+
         private static readonly TimeSpan Slack = TimeSpan.FromSeconds(1.5);
 
         // Одну заминку простим, но если загрузка не успевает столько времени подряд, качество пора снизить.
@@ -55,6 +58,7 @@ namespace Strizh.App
         private readonly CancellationTokenSource _closed = new CancellationTokenSource();
         private readonly Measurements _measurements = new Measurements();
         private readonly SimpleOrientationSensor _sensor = SimpleOrientationSensor.GetDefault(); // null, если датчика нет
+        private FeedItem _item;
         private string _id;
         private Video _video;
         private VideoStreams _streams;
@@ -66,6 +70,7 @@ namespace Strizh.App
         private TimeSpan _start; // откуда начать, когда видео откроется
         private DateTime? _soughtAt; // когда попросили перемотать; null, если видео уже идёт с нового места
         private DateTime _touched;
+        private DateTime _remembered;
         private int _side; // нынешнее качество
         private int _opening;
         private bool _isMovingLine;
@@ -80,11 +85,15 @@ namespace Strizh.App
             _timer.Tick += OnTick;
             _seeking.Tick += OnSeek;
             _captionTimer.Tick += OnCaptionTick;
+            ShowTexts();
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
-            _id = (string)e.Parameter;
+            _item = (FeedItem)e.Parameter;
+            _id = _item.Id;
+            TitleText.Text = _item.Title ?? "";
+            LaterButton.IsChecked = Services.Library.IsLater(_id);
             Rotate(DisplayOrientations.Portrait | Lying);
             _display.RequestActive(); // иначе экран погаснет посреди видео
             _touched = DateTime.UtcNow;
@@ -95,7 +104,7 @@ namespace Strizh.App
             if (_sensor != null)
                 _sensor.OrientationChanged += OnPhoneTurned;
             ShowQuality();
-            await Task.WhenAll(OpenAsync(TimeSpan.Zero), LoadPageAsync());
+            await Task.WhenAll(OpenAsync(Services.Library.PositionOf(_id)), LoadPageAsync()); // продолжает с того места, где остановились
         }
 
         protected override async void OnNavigatedFrom(NavigationEventArgs e)
@@ -108,9 +117,11 @@ namespace Strizh.App
             _timer.Stop();
             _seeking.Stop();
             _captionTimer.Stop();
+            Remember();
             Close();
             _display.RequestRelease();
             Preferences.Speed = Network.Speed;
+            await Services.SaveAsync();
             await StatusBar.GetForCurrentView().ShowAsync();
             if (_reporter != null)
                 await _reporter.FinishAsync();
@@ -137,7 +148,7 @@ namespace Strizh.App
                 {
                     _video = await FindAsync();
                     _measurements.Answered();
-                    _reporter = new WatchReporter(Services.YouTube, _video);
+                    _reporter = Preferences.SendsViews ? new WatchReporter(Services.YouTube, _video) : null;
                     TitleText.Text = _video.Title;
                     var ignored = LoadCaptionsAsync(Preferences.CaptionLanguage);
                 }
@@ -168,6 +179,14 @@ namespace Strizh.App
                 if (opening == _opening && !_closed.IsCancellationRequested)
                     ShowError(e);
             }
+        }
+
+        /// <summary>Записывает в историю, докуда досмотрено.</summary>
+        private void Remember()
+        {
+            _remembered = DateTime.UtcNow;
+            if (Preferences.KeepsHistory && _streams != null && _position > TimeSpan.Zero)
+                Services.Library.Watch(Describe(), _position, _streams.Length, _remembered);
         }
 
         private async Task<Video> FindAsync()
@@ -228,13 +247,13 @@ namespace Strizh.App
                 }
                 _mode = PlayerMode.Normal;
             }
-            ShowError(_error ?? new Exception("Проигрыватель телефона: " + e.ErrorMessage));
+            ShowError(_error ?? new Exception(Texts.PhonePlayer(e.ErrorMessage)));
         }
 
         private void ShowError(Exception e)
         {
             Ring.IsActive = false;
-            ErrorText.Text = Navigation.Explain(e) + "\nНажмите на кадр, чтобы повторить с того же места.";
+            ErrorText.Text = Navigation.Explain(e) + "\n" + Texts.TapToRetry;
             ErrorPanel.Visibility = Visibility.Visible;
             _error = e;
         }
@@ -244,6 +263,7 @@ namespace Strizh.App
         {
             _startsPaused = _isEnded || Player.CurrentState == MediaElementState.Paused; // досмотренное само заново не пойдёт
             Preferences.Speed = Network.Speed;
+            Remember();
             Close();
         }
 
@@ -390,6 +410,8 @@ namespace Strizh.App
         {
             _isEnded = true;
             _soughtAt = null;
+            _position = TimeSpan.FromSeconds(Line.Maximum);
+            Remember();
             _measurements.Stop();
             PlayIcon.Symbol = Symbol.Refresh;
             ShowControls(true);
@@ -527,16 +549,16 @@ namespace Strizh.App
             {
                 tracks = new CaptionTrack[0];
             }
-            var names = new List<string> { "выключены" };
+            var names = new List<string> { Texts.CaptionsOff };
             foreach (var track in tracks)
                 names.Add(track.Name);
             bool isTranslated;
             var original = CaptionTrack.Find(tracks, Services.Language, out isTranslated);
             if (isTranslated)
-                names.Add("перевести: " + new Language(Services.Language).NativeName);
+                names.Add(Texts.Translate(new Language(Services.Language).NativeName));
 
             var picker = new ListPickerFlyout { ItemsSource = names, SelectedIndex = 0 };
-            PickerFlyoutBase.SetTitle(picker, tracks.Count == 0 ? "СУБТИТРОВ У ЭТОГО ВИДЕО НЕТ" : "СУБТИТРЫ");
+            PickerFlyoutBase.SetTitle(picker, (tracks.Count == 0 ? Texts.NoCaptions : Texts.Captions).ToUpper());
             picker.ItemsPicked += async (s, a) =>
             {
                 var index = picker.SelectedIndex;
@@ -645,7 +667,9 @@ namespace Strizh.App
             {
                 _position = Player.Position;
                 _measurements.Play(_position);
-                _reporter.Show(_position);
+                _reporter?.Show(_position);
+                if (DateTime.UtcNow - _remembered > RememberPeriod)
+                    Remember();
                 _isMovingLine = true;
                 Line.Value = _position.TotalSeconds;
                 _isMovingLine = false;
@@ -668,19 +692,12 @@ namespace Strizh.App
         private string Describe(VideoStreams streams)
         {
             var format = streams.Picture.Format;
-            return format.Width + "×" + format.Height + ", " + format.FramesPerSecond + " к/с, " + streams.Client + ", " + _mode
-                + "\n" + _measurements.Describe() + (_isExact ? "" : ", грубо")
-                + "\nзапас: видео " + Seconds(streams.Picture.BufferedUntil - _position) + ", звук " + Seconds(streams.Sound.BufferedUntil - _position)
-                + ", сеть " + (Network.Speed / 1024).ToString("0") + " КБ/с"
-                + "\nкадров отдано " + _source.Frames + ", сбоев сети " + (streams.Picture.Failures + streams.Sound.Failures)
-                + ", новых ссылок " + (streams.Picture.Renewals + streams.Sound.Renewals) + ", сообщений о просмотре " + _reporter.Sent
-                + "\nпамять " + MemoryManager.AppMemoryUsage / 1048576 + " из " + MemoryManager.AppMemoryUsageLimit / 1048576 + " МБ"
-                + (_refusals.Length == 0 ? "" : "\nтелефон не принял:" + _refusals);
-        }
-
-        private static string Seconds(TimeSpan time)
-        {
-            return Math.Max(0, time.TotalSeconds).ToString("0") + " с";
+            return format.Width + "×" + format.Height + ", " + Texts.FrameRate(format.FramesPerSecond) + ", " + streams.Client + ", " + _mode
+                + "\n" + _measurements.Describe() + (_isExact ? "" : Texts.StatsRough)
+                + "\n" + Texts.StatsBuffer((streams.Picture.BufferedUntil - _position).TotalSeconds, (streams.Sound.BufferedUntil - _position).TotalSeconds, Network.Speed)
+                + "\n" + Texts.StatsFrames(_source.Frames, streams.Picture.Failures + streams.Sound.Failures, streams.Picture.Renewals + streams.Sound.Renewals, _reporter?.Sent ?? 0)
+                + "\n" + Texts.StatsMemory(MemoryManager.AppMemoryUsage / 1048576, MemoryManager.AppMemoryUsageLimit / 1048576)
+                + (_refusals.Length == 0 ? "" : "\n" + Texts.StatsRefused + _refusals);
         }
 
         internal static string Clock(TimeSpan time)

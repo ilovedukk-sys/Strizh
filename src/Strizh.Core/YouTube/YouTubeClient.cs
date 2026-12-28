@@ -16,7 +16,7 @@ namespace Strizh.YouTube
         private const string Api = "https://www.youtube.com/youtubei/v1/";
 
         // Слово gzip здесь не для красоты: без него сервер незнакомым программам ответ не сжимает.
-        private const string UserAgent = "Mozilla/5.0 (Windows Phone 8.1; ARM; Trident/7.0) Strizh/0.1 gzip";
+        internal const string UserAgent = "Mozilla/5.0 (Windows Phone 8.1; ARM; Trident/7.0) Strizh/0.1 gzip";
 
         private const string Continued = "(richItemRenderer.content(" + FeedReader.Cards + ")," + FeedReader.Cards + "," + FeedReader.Next + ")";
         private const string MoreFields = "onResponseReceivedActions.appendContinuationItemsAction.continuationItems" + Continued;
@@ -32,7 +32,6 @@ namespace Strizh.YouTube
         private const string CaptionFields = "captions.playerCaptionsTracklistRenderer.captionTracks(baseUrl,name" + FeedReader.Text + ",languageCode,kind,isTranslatable)";
 
         private readonly HttpClient _http;
-        private readonly string _language;
         private readonly string _region;
         private volatile string _refused; // чьи ссылки не сработали в последний раз
         private volatile YouTubeSettings _settings;
@@ -44,11 +43,14 @@ namespace Strizh.YouTube
             _settings = settings ?? YouTubeSettings.BuiltIn;
             _http = http;
             Session = session;
-            _language = language;
+            Language = language;
             _region = region;
         }
 
         public YouTubeSession Session { get; }
+
+        /// <summary>На каком языке YouTube присылает названия и подписи.</summary>
+        public string Language { get; set; }
 
         /// <summary>Чем представляться YouTube. Менять можно в любой момент.</summary>
         public YouTubeSettings Settings
@@ -76,7 +78,7 @@ namespace Strizh.YouTube
         public async Task<IReadOnlyList<string>> SuggestAsync(string query, CancellationToken cancellation)
         {
             var result = new List<string>();
-            using (var request = new HttpRequestMessage(HttpMethod.Get, "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&oe=utf-8&hl=" + _language
+            using (var request = new HttpRequestMessage(HttpMethod.Get, "https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&oe=utf-8&hl=" + Language
                 + "&q=" + Uri.EscapeDataString(query)))
             {
                 request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
@@ -143,7 +145,7 @@ namespace Strizh.YouTube
         private async Task<Json> AskAsync(string method, string name, string value, string tab, string fields, CancellationToken cancellation)
         {
             var web = _settings.WebVersion;
-            var client = Json.Map("clientName", "WEB", "clientVersion", web, "hl", _language, "gl", _region, "visitorData", Session.Visitor);
+            var client = Json.Map("clientName", "WEB", "clientVersion", web, "hl", Language, "gl", _region, "visitorData", Session.Visitor);
             var body = Json.Map("context", Json.Map("client", client), name, value, "params", tab);
             var answer = await PostAsync(method, body, 1, web, UserAgent, fields, Session, cancellation).ConfigureAwait(false);
             Session.Visitor = Session.Visitor ?? answer["responseContext"]["visitorData"].Text;
@@ -188,7 +190,7 @@ namespace Strizh.YouTube
                     reason = answer["playabilityStatus"]["reason"].Text ?? reason;
                 }
             }
-            throw new YouTubeException(reason ?? "YouTube не дал ссылок на это видео");
+            throw new YouTubeException(reason ?? Texts.NoLinks);
         }
 
         private IEnumerable<PlayerClient> Order(string refused)
@@ -204,7 +206,7 @@ namespace Strizh.YouTube
 
         private async Task<Json> AskPlayerAsync(string id, PlayerClient client, YouTubeSession session, CancellationToken cancellation)
         {
-            var body = Json.Map("context", Json.Map("client", client.Describe(_language, _region, session.Visitor)), "videoId", id, "contentCheckOk", true, "racyCheckOk", true);
+            var body = Json.Map("context", Json.Map("client", client.Describe(Language, _region, session.Visitor)), "videoId", id, "contentCheckOk", true, "racyCheckOk", true);
             return await PostAsync("player", body, client.Number, client.Version, client.UserAgent, PlayerFields, session, cancellation).ConfigureAwait(false);
         }
 
@@ -301,9 +303,9 @@ namespace Strizh.YouTube
                 using (var response = await _http.SendAsync(request, cancellation).ConfigureAwait(false))
                 {
                     if ((int)response.StatusCode == 429)
-                        throw new YouTubeException(translation == null ? "YouTube сейчас не отдаёт субтитры: слишком много запросов." : "YouTube сейчас не переводит субтитры: слишком много запросов.");
+                        throw new YouTubeException(translation == null ? Texts.CaptionsBusy : Texts.TranslationBusy);
                     if (!response.IsSuccessStatusCode)
-                        throw new YouTubeException("YouTube не отдал субтитры: ответ " + (int)response.StatusCode);
+                        throw new YouTubeException(Texts.CaptionsRefused((int)response.StatusCode));
                     var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                     try
                     {
@@ -334,7 +336,7 @@ namespace Strizh.YouTube
         private async Task<string> CreateVisitorAsync(YouTubeSession session, CancellationToken cancellation)
         {
             var web = _settings.WebVersion;
-            var client = Json.Map("clientName", "WEB", "clientVersion", web, "hl", _language, "gl", _region);
+            var client = Json.Map("clientName", "WEB", "clientVersion", web, "hl", Language, "gl", _region);
             var answer = await PostAsync("visitor_id", Json.Map("context", Json.Map("client", client)), 1, web, UserAgent, "responseContext.visitorData", session, cancellation)
                 .ConfigureAwait(false);
             return answer["responseContext"]["visitorData"].Text;
@@ -364,9 +366,9 @@ namespace Strizh.YouTube
                             continue;
                         // Так Google отвечает адресам, с которых идёт слишком много запросов. Повторять сразу — делать только хуже.
                         if (response.StatusCode == HttpStatusCode.Forbidden || (int)response.StatusCode == 429)
-                            throw new YouTubeException("YouTube временно не отвечает на запросы с вашего адреса. Подождите немного или смените сеть.");
+                            throw new YouTubeException(Texts.AddressBlocked);
                         if (!response.IsSuccessStatusCode)
-                            throw new HttpRequestException("YouTube ответил " + (int)response.StatusCode + " на запрос " + method);
+                            throw new HttpRequestException(Texts.YouTubeAnswered((int)response.StatusCode, method));
                         if (!isMasked)
                             _unmasked[fields] = true; // дело было в списке полей: больше его не посылаем
                         try
@@ -375,7 +377,7 @@ namespace Strizh.YouTube
                         }
                         catch (FormatException e)
                         {
-                            throw new HttpRequestException("YouTube прислал непонятный ответ на запрос " + method, e);
+                            throw new HttpRequestException(Texts.YouTubeUnclear(method), e);
                         }
                     }
                 }

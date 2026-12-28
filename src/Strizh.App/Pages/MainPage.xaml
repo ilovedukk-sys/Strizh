@@ -5,8 +5,8 @@
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
 
     <Grid>
-        <Pivot x:Name="Tabs" Title="СТРИЖ, ПРОБА 3">
-            <PivotItem Header="главная" Margin="19,0,0,0">
+        <Pivot x:Name="Tabs">
+            <PivotItem x:Name="HomeTab" Margin="19,0,0,0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -16,66 +16,67 @@
                         <ProgressBar x:Name="HomeProgress" IsIndeterminate="True" Visibility="Collapsed" />
                         <TextBlock x:Name="HomeNote" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
                     </StackPanel>
-                    <ListView x:Name="HomeList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked"
+                    <ListView x:Name="HomeList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked" Holding="OnItemHeld"
                               ItemTemplateSelector="{StaticResource FeedRow}" ItemContainerStyle="{StaticResource WideRow}" />
                 </Grid>
             </PivotItem>
-            <PivotItem Header="поиск" Margin="19,0,0,0">
+            <PivotItem x:Name="NewsTab" Margin="19,0,0,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition />
+                    </Grid.RowDefinitions>
+                    <StackPanel Margin="0,0,19,12">
+                        <ProgressBar x:Name="NewsProgress" IsIndeterminate="True" Visibility="Collapsed" />
+                        <TextBlock x:Name="NewsNote" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
+                        <Button x:Name="ChannelsButton" Click="OnChannelsClicked" FontSize="18" Visibility="Collapsed" />
+                    </StackPanel>
+                    <ListView x:Name="NewsList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked" Holding="OnItemHeld"
+                              ItemTemplate="{StaticResource CardRow}" ItemContainerStyle="{StaticResource WideRow}" />
+                </Grid>
+            </PivotItem>
+            <PivotItem x:Name="SearchTab" Margin="19,0,0,0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition />
                     </Grid.RowDefinitions>
-                    <AutoSuggestBox x:Name="Query" Margin="0,0,19,0" PlaceholderText="что найти" TextChanged="OnQueryChanged" SuggestionChosen="OnSuggestionChosen" />
+                    <AutoSuggestBox x:Name="Query" Margin="0,0,19,0" TextChanged="OnQueryChanged" SuggestionChosen="OnSuggestionChosen" />
                     <StackPanel Grid.Row="1" Margin="0,0,19,12">
                         <ProgressBar x:Name="SearchProgress" IsIndeterminate="True" Visibility="Collapsed" />
                         <TextBlock x:Name="SearchNote" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
                     </StackPanel>
-                    <ListView x:Name="SearchList" Grid.Row="2" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked"
+                    <ListView x:Name="SearchList" Grid.Row="2" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked" Holding="OnItemHeld"
                               ItemTemplateSelector="{StaticResource FeedRow}" ItemContainerStyle="{StaticResource WideRow}" />
                 </Grid>
             </PivotItem>
-            <PivotItem Header="подписки" Margin="19,0,0,0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition />
-                    </Grid.RowDefinitions>
-                    <StackPanel Margin="0,0,19,12">
-                        <ProgressBar x:Name="ChannelProgress" IsIndeterminate="True" Visibility="Collapsed" />
-                        <TextBlock x:Name="ChannelNote" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
-                    </StackPanel>
-                    <ListView x:Name="ChannelList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnChannelClicked"
-                              ItemTemplate="{StaticResource ChannelRow}" ItemContainerStyle="{StaticResource WideRow}" />
-                </Grid>
-            </PivotItem>
-            <PivotItem Header="моё" Margin="19,0,0,0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition />
-                    </Grid.RowDefinitions>
-                    <StackPanel Margin="0,0,19,12">
-                        <ProgressBar x:Name="AccountProgress" IsIndeterminate="True" Visibility="Collapsed" />
-                        <TextBlock x:Name="AccountNote" FontSize="18" TextWrapping="Wrap" />
-                        <TextBlock x:Name="CodeText" FontSize="40" Margin="0,12,0,12" IsTextSelectionEnabled="True" Visibility="Collapsed" />
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="LikedButton" Content="понравившиеся" Click="OnLikedClicked" Margin="0,0,12,0" Visibility="Collapsed" />
-                            <Button x:Name="AccountButton" Click="OnAccountClicked" />
+            <PivotItem x:Name="MineTab" Margin="19,0,0,0">
+                <ListView x:Name="PlaylistList" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnPlaylistClicked"
+                          ItemTemplate="{StaticResource CardRow}" ItemContainerStyle="{StaticResource WideRow}">
+                    <ListView.Header>
+                        <StackPanel Margin="0,0,19,12">
+                            <Button x:Name="HistoryButton" Click="OnHistoryClicked" Style="{StaticResource MenuRow}" />
+                            <Button x:Name="LaterButton" Click="OnLaterClicked" Style="{StaticResource MenuRow}" />
+                            <Button x:Name="LikedButton" Click="OnLikedClicked" Style="{StaticResource MenuRow}" Visibility="Collapsed" />
+                            <ProgressBar x:Name="AccountProgress" IsIndeterminate="True" Visibility="Collapsed" />
+                            <TextBlock x:Name="AccountNote" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" Margin="0,12,0,0" />
+                            <TextBlock x:Name="CodeText" FontSize="40" Margin="0,12,0,12" IsTextSelectionEnabled="True" Visibility="Collapsed" />
+                            <Button x:Name="SignInButton" Click="OnSignInClicked" Visibility="Collapsed" />
                         </StackPanel>
-                    </StackPanel>
-                    <ListView x:Name="PlaylistList" Grid.Row="1" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnPlaylistClicked"
-                              ItemTemplate="{StaticResource CardRow}" ItemContainerStyle="{StaticResource WideRow}" />
-                </Grid>
+                    </ListView.Header>
+                </ListView>
             </PivotItem>
         </Pivot>
     </Grid>
 
     <Page.BottomAppBar>
         <CommandBar>
-            <AppBarButton x:Name="FindButton" Label="найти" Icon="Find" Click="OnFind" Visibility="Collapsed" />
-            <AppBarButton Label="обновить" Icon="Refresh" Click="OnRefresh" />
+            <AppBarButton x:Name="FindButton" Icon="Find" Click="OnFind" Visibility="Collapsed" />
+            <AppBarButton x:Name="RefreshButton" Icon="Refresh" Click="OnRefresh" />
+            <CommandBar.SecondaryCommands>
+                <AppBarButton x:Name="SettingsButton" Click="OnSettings" />
+            </CommandBar.SecondaryCommands>
         </CommandBar>
     </Page.BottomAppBar>
 </Page>

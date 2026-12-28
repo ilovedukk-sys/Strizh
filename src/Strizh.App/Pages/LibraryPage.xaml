@@ -1,0 +1,19 @@
+<Page
+    x:Class="Strizh.App.LibraryPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition />
+        </Grid.RowDefinitions>
+        <StackPanel Margin="19,12,19,12">
+            <TextBlock x:Name="TitleText" FontSize="26" />
+            <TextBlock x:Name="Note" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
+        </StackPanel>
+        <ListView x:Name="VideoList" Grid.Row="1" Margin="19,0,0,0" SelectionMode="None" IsItemClickEnabled="True" ItemClick="OnItemClicked" Holding="OnItemHeld"
+                  ItemTemplate="{StaticResource CardRow}" ItemContainerStyle="{StaticResource WideRow}" />
+    </Grid>
+</Page>

@@ -120,7 +120,11 @@ namespace Strizh
         internal static string NoChannel => T("У этого аккаунта Google ещё нет канала YouTube: создайте его на сайте", "This Google account has no YouTube channel yet: create it on the website");
         internal static string AccessDenied => T("Вы не дали приложению доступ", "You did not give access to the app");
         internal static string CodeExpired => T("Код устарел: запросите новый", "The code has expired: ask for a new one");
-        internal static string WrongKey => T("Ключ Google не подошёл: нужен тип «TVs and Limited Input devices»", "The Google key does not fit: its type must be “TVs and Limited Input devices”");
+        internal static string WrongKey => T("Ключ Google не подошёл: такого нет, или его тип не «TVs and Limited Input devices»",
+            "The Google key does not fit: there is no such key, or its type is not “TVs and Limited Input devices”");
+        internal static string WrongSecret => T("Google не принял секрет: он от другого ключа или скопирован не целиком", "Google refused the secret: it belongs to another key or is not complete");
+        internal static string NoKeyId => T("Номера ключа (Client ID) здесь нет: он кончается на .apps.googleusercontent.com", "There is no Client ID here: it ends with .apps.googleusercontent.com");
+        internal static string NoKeySecret => T("Секрета (Client secret) здесь нет: он начинается с GOCSPX-", "There is no Client secret here: it starts with GOCSPX-");
         internal static string AccessRevoked => T("Доступ отозван: войдите ещё раз", "Access was revoked: sign in again");
 
         #endregion
@@ -158,8 +162,8 @@ namespace Strizh
         public static string Cancel => T("отмена", "cancel");
         public static string SignInNote => T("Войдите в аккаунт Google: появятся ваши подписки, плейлисты и понравившиеся видео. Пароль здесь вводить не придётся.",
             "Sign in to your Google account to see your subscriptions, playlists and liked videos. You will not have to enter your password here.");
-        public static string NoKey => T("Эта сборка сделана без ключа Google, поэтому войти в аккаунт нельзя. Лента, поиск и видео работают и без него.",
-            "This build has no Google key, so you cannot sign in. The feed, search and videos work without it.");
+        public static string NoKey => T("Эта сборка сделана без ключа Google. Чтобы войти в аккаунт, введите свой. Лента, поиск и видео работают и без него.",
+            "This build has no Google key. To sign in, enter your own. The feed, search and videos work without it.");
         public static string EnterCode(string address) => IsRussian ? "На компьютере или другом телефоне откройте " + address + " и введите код. Приложение не сворачивайте."
             : "On a computer or another phone open " + address + " and enter the code. Keep the app open.";
 
@@ -206,6 +210,29 @@ namespace Strizh
         public static string NoCaptions => T("субтитров у этого видео нет", "this video has no captions");
         public static string Translate(string language) => T("перевести: ", "translate: ") + language;
         public static string Auto => T("авто", "auto");
+
+        #endregion
+
+        #region Свой ключ Google
+
+        public static string OwnKey => T("свой ключ Google", "your own Google key");
+        public static string CannotSignIn => T("не получается войти?", "cannot sign in?");
+        public static string OwnKeyNote => T("Встроенным ключом пользуются все, у кого есть «Стриж». Google пускает через него в аккаунт только 100 человек, и дневной лимит запросов на всех один. "
+            + "Со своим ключом счётчик и лимит только ваши. Он бесплатный.",
+            "Everyone who has Strizh shares the built-in key. Google lets only 100 people sign in with it, and the daily request limit is shared too. "
+            + "With your own key both are yours alone. It is free.");
+        public static string HowToGetKey => T("Как получить ключ, написано здесь. Откройте этот адрес на компьютере:", "How to get a key is described here. Open this address on a computer:");
+        public static string PasteKey => T("вставьте сюда Client ID и Client secret или весь файл JSON", "paste the Client ID and Client secret here, or the whole JSON file");
+        public static string CheckAndSave => T("проверить и сохранить", "check and save");
+        public static string UseBuiltInKey => T("вернуть встроенный ключ", "use the built-in key");
+        public static string RemoveKey => T("убрать ключ", "remove the key");
+        public static string RemoveKeyAsk => T("Убрать свой ключ? Из аккаунта Google придётся выйти.", "Remove your key? You will be signed out of your Google account.");
+        public static string OwnKeyUsed => T("Сейчас работает ваш ключ.", "Your own key is in use.");
+        public static string BuiltInKeyUsed => T("Сейчас работает встроенный ключ.", "The built-in key is in use.");
+        public static string NoKeyUsed => T("Сейчас ключа нет.", "There is no key now.");
+        public static string KeyAccepted => T("Google принял ключ.", "Google has accepted the key.");
+        public static string NowSignIn => T("Теперь войдите в аккаунт на вкладке «моё».", "Now sign in to your account on the library tab.");
+        public static string OwnKeyLimit => T("Со своим ключом лимит только ваш: настройки → «свой ключ Google».", "With your own key the limit is yours alone: settings → “your own Google key”.");
 
         #endregion
 

@@ -24,7 +24,7 @@ public class WireTests
         await using var server = new TestServer(certificates.Issue("*.googleapis.com"), (stream, stop) => ServeAsync(stream, requests, stop));
         platform.Redirect = server.Address;
         using var http = new HttpClient(new TlsHttpHandler(platform, new() { Roots = certificates.RootPem, IdleTimeout = TimeSpan.FromSeconds(10) }));
-        var account = new GoogleAccount(http, "ID", "SECRET", "REFRESH");
+        var account = new GoogleAccount(http, new ClientKey("ID", "SECRET"), "REFRESH");
 
         Assert.Equal(Rating.None, await account.GetRatingAsync("V", Token));
         for (var i = 0; i < 20; i++) // нажимают и по многу раз, и сразу на обе кнопки

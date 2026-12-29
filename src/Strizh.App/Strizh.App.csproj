@@ -50,6 +50,9 @@
     <Compile Include="Pages\ChannelsPage.xaml.cs">
       <DependentUpon>ChannelsPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Pages\KeyPage.xaml.cs">
+      <DependentUpon>KeyPage.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Pages\LibraryPage.xaml.cs">
       <DependentUpon>LibraryPage.xaml</DependentUpon>
     </Compile>
@@ -97,6 +100,10 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="Pages\KeyPage.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="Pages\LibraryPage.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
@@ -139,7 +146,7 @@
   </PropertyGroup>
   <Target Name="NumberManifest" BeforeTargets="_ValidatePresenceOfAppxManifestItems">
     <Copy SourceFiles="Package.appxmanifest" DestinationFiles="$(NumberedManifest)" />
-    <XmlPoke XmlInputPath="$(NumberedManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version" Value="0.4.0.$(BuildNumber)" />
+    <XmlPoke XmlInputPath="$(NumberedManifest)" Query="/*[local-name()='Package']/*[local-name()='Identity']/@Version" Value="0.5.0.$(BuildNumber)" />
     <ItemGroup>
       <AppxManifest Remove="@(AppxManifest)" />
       <AppxManifest Include="$(NumberedManifest)" />

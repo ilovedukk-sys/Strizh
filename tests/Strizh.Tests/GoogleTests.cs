@@ -11,7 +11,7 @@ public class GoogleTests
 
     readonly List<TimeSpan> _delays = [];
 
-    GoogleAccount Create(FakeServer server, string? refresh = null) => new(new HttpClient(server), "ID", "SECRET", refresh, (time, _) =>
+    GoogleAccount Create(FakeServer server, string? refresh = null) => new(new HttpClient(server), new ClientKey("ID", "SECRET"), refresh, (time, _) =>
     {
         _delays.Add(time);
         return Task.CompletedTask;
@@ -70,6 +70,70 @@ public class GoogleTests
     [Fact]
     public async Task Wrong_key_is_explained() =>
         Assert.Contains("TVs and Limited", (await Assert.ThrowsAsync<GoogleException>(() => Create(new FakeServer((_, _) => Error("invalid_client", HttpStatusCode.Unauthorized))).StartAsync(Token))).Message);
+
+    #region Свой ключ
+
+    // Нарочно не похож на настоящий: иначе GitHub примет его за утечку.
+    const string Id = "123-test.apps.googleusercontent.com";
+    const string Secret = "GOCSPX-not_a-secret";
+
+    [Theory]
+    [InlineData(Id + "\n" + Secret)]
+    [InlineData(Secret + "\r" + Id)] // так разделяет строки поле ввода телефона
+    [InlineData("  Client ID: " + Id + ", Client secret: " + Secret + ".  ")]
+    [InlineData("{\"installed\":{\"client_id\":\"" + Id + "\",\"project_id\":\"my-project-123456-abcdefg\",\"token_uri\":\"https://oauth2.googleapis.com/token\",\"client_secret\":\"" + Secret + "\"}}")]
+    public void Key_is_found_in_any_text(string text)
+    {
+        var key = ClientKey.Parse(text);
+        Assert.Equal((Id, Secret), (key.Id, key.Secret));
+        var saved = ClientKey.Load(key.Save());
+        Assert.Equal((Id, Secret), (saved.Id, saved.Secret));
+    }
+
+    [Fact]
+    public void Old_secret_is_found_by_its_name() =>
+        Assert.Equal("abcDEF123456abcDEF123456", ClientKey.Parse("{\"client_id\": \"123456789012.apps.googleusercontent.com\", \"client_secret\": \"abcDEF123456abcDEF123456\"}").Secret);
+
+    [Theory]
+    [InlineData(null, "no_id")]
+    [InlineData("привет", "no_id")]
+    [InlineData(Secret, "no_id")]
+    [InlineData(Id, "no_secret")]
+    public void Missing_part_of_the_key_is_named(string? text, string error) =>
+        Assert.Equal(error, Assert.Throws<GoogleException>(() => ClientKey.Parse(text)).Error);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("что-то")]
+    [InlineData("\n")]
+    public void Damaged_key_is_ignored(string? saved) => Assert.Null(ClientKey.Load(saved));
+
+    [Theory]
+    [InlineData("authorization_pending")]
+    [InlineData("slow_down")]
+    public async Task Good_key_passes_the_check(string answer)
+    {
+        var answers = new Queue<HttpResponseMessage>([Code(), Error(answer, (HttpStatusCode)428)]);
+        var server = new FakeServer((_, _) => answers.Dequeue());
+        var account = Create(server);
+        await account.CheckKeyAsync(Token);
+        Assert.Contains("client_secret=SECRET", server.Requests[1].Body);
+        Assert.False(account.IsSignedIn);
+        Assert.Empty(_delays); // человек ждёт у экрана
+    }
+
+    [Fact]
+    public async Task Wrong_id_and_wrong_secret_are_told_apart()
+    {
+        var id = await Assert.ThrowsAsync<GoogleException>(() => Create(new FakeServer((_, _) => Error("invalid_client", HttpStatusCode.Unauthorized))).CheckKeyAsync(Token));
+        var answers = new Queue<HttpResponseMessage>([Code(), Error("invalid_client", HttpStatusCode.Unauthorized)]);
+        var secret = await Assert.ThrowsAsync<GoogleException>(() => Create(new FakeServer((_, _) => answers.Dequeue())).CheckKeyAsync(Token));
+        Assert.Contains("TVs and Limited", id.Message);
+        Assert.Contains("секрет", secret.Message);
+    }
+
+    #endregion
 
     [Fact]
     public async Task Subscriptions_are_read_page_by_page()

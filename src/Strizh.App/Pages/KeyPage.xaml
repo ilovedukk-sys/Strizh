@@ -1,0 +1,22 @@
+<Page
+    x:Class="Strizh.App.KeyPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+
+    <ScrollViewer>
+        <StackPanel Margin="19,12,19,24">
+            <TextBlock x:Name="TitleText" FontSize="26" Margin="0,0,0,12" />
+            <TextBlock x:Name="AboutText" FontSize="17" TextWrapping="Wrap" />
+            <TextBlock x:Name="HelpText" FontSize="17" TextWrapping="Wrap" Margin="0,12,0,0" />
+            <!-- Адрес виден целиком: открывать его будут на компьютере. -->
+            <HyperlinkButton Content="ilovedukk-sys.github.io/Strizh/key.html" NavigateUri="https://ilovedukk-sys.github.io/Strizh/key.html" FontSize="16" />
+            <TextBlock x:Name="StateText" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneAccentBrush}" Margin="0,12,0,6" />
+            <TextBox x:Name="KeyBox" Height="150" AcceptsReturn="True" TextWrapping="Wrap" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" />
+            <ProgressBar x:Name="Progress" IsIndeterminate="True" Visibility="Collapsed" />
+            <TextBlock x:Name="Note" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
+            <Button x:Name="SaveButton" Click="OnSaveClicked" FontSize="18" />
+            <Button x:Name="RemoveButton" Click="OnRemoveClicked" FontSize="18" Visibility="Collapsed" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

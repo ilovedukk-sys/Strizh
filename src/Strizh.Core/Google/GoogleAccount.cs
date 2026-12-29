@@ -66,20 +66,18 @@ namespace Strizh.Google
         private const string Api = "https://www.googleapis.com/youtube/v3/";
 
         private readonly HttpClient _http;
-        private readonly string _clientId;
-        private readonly string _clientSecret;
+        private readonly ClientKey _key;
         private readonly Func<TimeSpan, CancellationToken, Task> _delay;
         private string _accessToken;
         private DateTime _expires;
 
-        /// <param name="clientId">Ключ типа «TVs and Limited Input devices» из Google Cloud.</param>
+        /// <param name="key">Ключ типа «TVs and Limited Input devices» из Google Cloud.</param>
         /// <param name="refreshToken">Сохранённый вход или null.</param>
         /// <param name="delay">Чем ждать; null — Task.Delay.</param>
-        public GoogleAccount(HttpClient http, string clientId, string clientSecret, string refreshToken, Func<TimeSpan, CancellationToken, Task> delay = null)
+        public GoogleAccount(HttpClient http, ClientKey key, string refreshToken, Func<TimeSpan, CancellationToken, Task> delay = null)
         {
             _http = http;
-            _clientId = clientId;
-            _clientSecret = clientSecret;
+            _key = key;
             RefreshToken = refreshToken;
             _delay = delay ?? Task.Delay;
         }
@@ -95,7 +93,7 @@ namespace Strizh.Google
 
         public async Task<DeviceCode> StartAsync(CancellationToken cancellation)
         {
-            var answer = await PostAsync("https://oauth2.googleapis.com/device/code", cancellation, "client_id", _clientId, "scope", Scope).ConfigureAwait(false);
+            var answer = await PostAsync("https://oauth2.googleapis.com/device/code", cancellation, "client_id", _key.Id, "scope", Scope).ConfigureAwait(false);
             ThrowIfRefused(answer);
             return new DeviceCode
             {
@@ -118,8 +116,7 @@ namespace Strizh.Google
                 Json answer;
                 try
                 {
-                    answer = await PostAsync("https://oauth2.googleapis.com/token", cancellation, "client_id", _clientId, "client_secret", _clientSecret,
-                        "device_code", code.Code, "grant_type", "urn:ietf:params:oauth:grant-type:device_code").ConfigureAwait(false);
+                    answer = await AskForAccessAsync(code, cancellation).ConfigureAwait(false);
                 }
                 catch (HttpRequestException)
                 {
@@ -138,6 +135,26 @@ namespace Strizh.Google
                     return;
                 }
             }
+        }
+
+        private Task<Json> AskForAccessAsync(DeviceCode code, CancellationToken cancellation)
+        {
+            return PostAsync("https://oauth2.googleapis.com/token", cancellation, "client_id", _key.Id, "client_secret", _key.Secret,
+                "device_code", code.Code, "grant_type", "urn:ietf:params:oauth:grant-type:device_code");
+        }
+
+        /// <summary>Спрашивает у Google, годится ли ключ для входа. Самого входа не нужно.</summary>
+        /// <exception cref="GoogleException">Не годится.</exception>
+        public async Task CheckKeyAsync(CancellationToken cancellation)
+        {
+            var code = await StartAsync(cancellation).ConfigureAwait(false); // секрета здесь ещё не спрашивают
+            var answer = await AskForAccessAsync(code, cancellation).ConfigureAwait(false);
+            var error = answer["error"].Text;
+            if (error == "authorization_pending" || error == "slow_down")
+                return; // кода никто не вводил, поэтому «ещё ждём» — правильный ответ
+            if (error == "invalid_client")
+                throw new GoogleException(error, Texts.WrongSecret);
+            ThrowIfRefused(answer);
         }
 
         /// <summary>Забывает вход и просит Google его отозвать.</summary>
@@ -163,7 +180,7 @@ namespace Strizh.Google
                 return _accessToken;
             if (RefreshToken == null)
                 throw new GoogleException("signed_out", Texts.SignInNeeded);
-            var answer = await PostAsync("https://oauth2.googleapis.com/token", cancellation, "client_id", _clientId, "client_secret", _clientSecret,
+            var answer = await PostAsync("https://oauth2.googleapis.com/token", cancellation, "client_id", _key.Id, "client_secret", _key.Secret,
                 "refresh_token", RefreshToken, "grant_type", "refresh_token").ConfigureAwait(false);
             if (answer["error"].Text == "invalid_grant")
                 RefreshToken = null; // доступ отозван или истёк: войти придётся заново

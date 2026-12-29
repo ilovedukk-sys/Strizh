@@ -257,6 +257,8 @@ namespace Strizh.App
             LikedButton.Visibility = Services.IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
             SignInButton.Visibility = Services.Google != null && !Services.IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
             SignInButton.Content = Texts.SignIn;
+            KeyLink.Visibility = Services.IsSignedIn ? Visibility.Collapsed : Visibility.Visible;
+            KeyLink.Content = Services.Google == null ? Texts.OwnKey : Texts.CannotSignIn;
             if (!Services.IsSignedIn)
             {
                 AccountNote.Text = Services.Google == null ? Texts.NoKey : Texts.SignInNote;
@@ -275,8 +277,14 @@ namespace Strizh.App
                 // Google отозвал вход. Причина уже на экране.
                 await Services.SaveAccountAsync();
                 LikedButton.Visibility = Visibility.Collapsed;
-                SignInButton.Visibility = Visibility.Visible;
+                SignInButton.Visibility = KeyLink.Visibility = Visibility.Visible;
             }
+        }
+
+        private void OnKeyClicked(object sender, RoutedEventArgs e)
+        {
+            _signIn?.Cancel(); // начатый вход относится к прежнему ключу
+            Frame.Navigate(typeof(KeyPage));
         }
 
         private async void OnSignInClicked(object sender, RoutedEventArgs e)
@@ -298,7 +306,8 @@ namespace Strizh.App
                 CodeText.Text = code.UserCode;
                 CodeText.Visibility = Visibility.Visible;
                 await google.FinishAsync(code, _signIn.Token);
-                await Services.SaveAccountAsync();
+                if (google == Services.Google) // пока вводили код, в настройках могли сменить ключ
+                    await Services.SaveAccountAsync();
             }
             catch (OperationCanceledException) when (_signIn.IsCancellationRequested)
             {

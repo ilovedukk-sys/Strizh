@@ -25,7 +25,8 @@
             <TextBlock x:Name="HistoryNote" FontSize="15" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" />
             <Button x:Name="ClearButton" Click="OnClearClicked" FontSize="18" />
 
-            <Button x:Name="SignOutButton" Click="OnSignOutClicked" FontSize="18" Margin="0,18,0,0" Visibility="Collapsed" />
+            <Button x:Name="KeyButton" Click="OnKeyClicked" FontSize="18" Margin="0,18,0,0" />
+            <Button x:Name="SignOutButton" Click="OnSignOutClicked" FontSize="18" Visibility="Collapsed" />
 
             <TextBlock x:Name="AboutTitle" FontSize="22" Margin="0,24,0,6" />
             <TextBlock x:Name="AboutText" FontSize="17" TextWrapping="Wrap" />

@@ -19,9 +19,11 @@ namespace Strizh.App
         private static readonly TimeSpan SettingsAge = TimeSpan.FromHours(12);
         private static readonly SecretFile SessionFile = new SecretFile("session");
         private static readonly SecretFile AccountFile = new SecretFile("account");
+        private static readonly SecretFile KeyFile = new SecretFile("key");
         private static readonly SecretFile SettingsFile = new SecretFile("clients");
         private static readonly SecretFile LibraryFile = new SecretFile("library");
         private static readonly SecretFile NewsFile = new SecretFile("news");
+        private static ClientKey _key; // которым приложение пользуется сейчас
         private static IReadOnlyList<Subscription> _subscriptions;
         private static volatile bool _isChanged;
 
@@ -30,7 +32,7 @@ namespace Strizh.App
 
         public static YouTubeClient YouTube { get; private set; }
 
-        /// <summary>null, если приложение собрано без ключа Google.</summary>
+        /// <summary>null, если приложение собрано без ключа Google и своего не ввели.</summary>
         public static GoogleAccount Google { get; private set; }
 
         /// <summary>История и «посмотреть позже» на этом телефоне.</summary>
@@ -58,8 +60,11 @@ namespace Strizh.App
             var session = YouTubeSession.Load(await SessionFile.ReadAsync());
             session.Changed += () => _isChanged = true;
             YouTube = new YouTubeClient(Http, session, Language, GlobalizationPreferences.HomeGeographicRegion, await ReadSettingsAsync());
-            if (GoogleKey.Id.Length > 0)
-                Google = new GoogleAccount(Http, GoogleKey.Id, GoogleKey.Secret, await AccountFile.ReadAsync());
+            var ownKey = ClientKey.Load(await KeyFile.ReadAsync());
+            HasOwnKey = ownKey != null;
+            _key = ownKey ?? BuiltInKey;
+            if (_key != null)
+                Google = new GoogleAccount(Http, _key, await AccountFile.ReadAsync());
             Library = Library.Load(await LibraryFile.ReadAsync());
             News = new NewsFeed(Http, await NewsFile.ReadAsync());
             var ignored = RefreshSettingsAsync(false); // запуск этого не ждёт
@@ -72,6 +77,54 @@ namespace Strizh.App
             if (YouTube != null)
                 YouTube.Language = Language;
         }
+
+        #region Аккаунт Google
+
+        private static ClientKey BuiltInKey
+        {
+            get { return HasBuiltInKey ? new ClientKey(GoogleKey.Id, GoogleKey.Secret) : null; }
+        }
+
+        public static bool HasBuiltInKey
+        {
+            get { return GoogleKey.Id.Length > 0; }
+        }
+
+        public static bool HasOwnKey { get; private set; }
+
+        /// <summary>Проверяет ключ и переходит на него.</summary>
+        /// <param name="ownKey">null — вернуться к встроенному.</param>
+        /// <exception cref="GoogleException">Ключ не годится. Прежний остаётся.</exception>
+        public static async Task UseKeyAsync(ClientKey ownKey)
+        {
+            if (ownKey != null)
+                await new GoogleAccount(Http, ownKey, null).CheckKeyAsync(CancellationToken.None);
+            var key = ownKey ?? BuiltInKey;
+            // Вход выдан прежнему ключу, и с другим работать не будет. А если поменялся только секрет, он ещё годится.
+            if (IsSignedIn && key?.Id != _key.Id)
+                await SignOutAsync();
+            await KeyFile.WriteAsync(ownKey?.Save());
+            HasOwnKey = ownKey != null;
+            _key = key;
+            Google = key == null ? null : new GoogleAccount(Http, key, Google?.RefreshToken);
+        }
+
+        public static async Task SignOutAsync()
+        {
+            await Google.SignOutAsync(CancellationToken.None);
+            await SaveAccountAsync();
+            ForgetSubscriptions();
+            News.Clear();
+            await SaveNewsAsync();
+        }
+
+        /// <summary>Сохраняет вход в Google или забывает его после выхода.</summary>
+        public static Task SaveAccountAsync()
+        {
+            return AccountFile.WriteAsync(Google.RefreshToken);
+        }
+
+        #endregion
 
         #region Подписки
 
@@ -175,12 +228,6 @@ namespace Strizh.App
             {
                 _isChanged = true;
             }
-        }
-
-        /// <summary>Сохраняет вход в Google или забывает его после выхода.</summary>
-        public static Task SaveAccountAsync()
-        {
-            return AccountFile.WriteAsync(Google.RefreshToken);
         }
     }
 }

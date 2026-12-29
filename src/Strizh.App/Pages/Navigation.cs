@@ -157,6 +157,8 @@ namespace Strizh.App
         {
             if (e is HttpRequestException || e is OperationCanceledException)
                 return Texts.NoConnection(e.Message);
+            if ((e as GoogleException)?.Error == "quotaExceeded" && !Services.HasOwnKey)
+                return e.Message + ". " + Texts.OwnKeyLimit;
             return e is YouTubeException || e is LinkRefusedException || e is GoogleException ? e.Message : e.GetType().Name + ": " + e.Message;
         }
     }

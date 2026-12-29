@@ -63,6 +63,7 @@
                             <TextBlock x:Name="AccountNote" FontSize="18" TextWrapping="Wrap" Foreground="{ThemeResource PhoneMidBrush}" Margin="0,12,0,0" />
                             <TextBlock x:Name="CodeText" FontSize="40" Margin="0,12,0,12" IsTextSelectionEnabled="True" Visibility="Collapsed" />
                             <Button x:Name="SignInButton" Click="OnSignInClicked" Visibility="Collapsed" />
+                            <HyperlinkButton x:Name="KeyLink" Click="OnKeyClicked" FontSize="18" Visibility="Collapsed" />
                         </StackPanel>
                     </ListView.Header>
                 </ListView>

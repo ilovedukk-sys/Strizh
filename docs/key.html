@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strizh: your own Google key</title>
+<style>
+  body { max-width: 42rem; margin: 0 auto; padding: 2rem 1.2rem 4rem; font: 17px/1.55 "Segoe UI", system-ui, sans-serif; color: #222; background: #fff; }
+  h1, h2 { line-height: 1.25; } h2 { margin-top: 2.2rem; } a { color: #a83232; } img { width: 96px; background: #a83232; border-radius: 12px; }
+  hr { margin: 3rem 0; border: 0; border-top: 1px solid #ddd; }
+  @media (prefers-color-scheme: dark) { body { color: #ddd; background: #181818; } a { color: #f08a8a; } hr { border-color: #444; } }
+  code { overflow-wrap: anywhere; } li { margin: .5rem 0; }
+</style>
+</head>
+<body>
+<p><a href="./">Strizh</a> · <a href="#ru">По-русски</a></p>
+<h1>Your own Google key</h1>
+<p>You only need a key to sign in to your Google account. The feed, search, videos and history work without it. Everyone who has Strizh shares
+the built-in key: Google lets only 100 people sign in with it, and the daily request limit is shared too. Your own key is free, and both limits are
+yours alone.</p>
+<p>You need a computer and about ten minutes. Use the Google account you watch YouTube with.</p>
+
+<h2>Get a key</h2>
+<ol>
+<li>Create a new project in <a href="https://console.cloud.google.com/projectcreate">Google Cloud</a>. Any name will do.</li>
+<li>Turn on <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">YouTube Data API v3</a>: the “Enable” button. Check that your
+new project is selected at the top of the page.</li>
+<li>Open the <a href="https://console.cloud.google.com/auth/overview/personal">setup for personal use</a> and go through it. If it asks for an application
+type, choose “Desktop app”: you will not need that key.</li>
+<li>Open <a href="https://console.cloud.google.com/auth/clients">Clients</a> → “Create client” → type <b>“TVs and Limited Input devices”</b> → “Create”.</li>
+<li>Copy the <b>Client ID</b> and the <b>Client secret</b> at once, or download the JSON file. Google shows the full secret only this one time.</li>
+</ol>
+
+<h2>Put it into the app</h2>
+<ol>
+<li>Send both lines to your phone, for example by e-mail to yourself.</li>
+<li>In Strizh open settings → “your own Google key”, paste the text and tap “check and save”. The order does not matter, and extra words do no harm.</li>
+<li>Sign in on the library tab, with the same Google account that you used to create the key.</li>
+<li>Delete the message with the key.</li>
+</ol>
+
+<h2>If personal setup does not work</h2>
+<p>It is not available for projects that are already set up, and it may not offer the type you need. Then create another project, do step 2, and set it up
+the usual way:</p>
+<ol>
+<li>In the <a href="https://console.cloud.google.com/auth/overview">Google Auth Platform</a> press “Get started”, enter any name and your e-mail, and choose
+“External”.</li>
+<li>On the <a href="https://console.cloud.google.com/auth/audience">Audience</a> page, under “Test users”, add your own Google account.</li>
+<li>Continue from step 4. With such a key Google ends the sign-in every 7 days, and you have to sign in again.</li>
+</ol>
+
+<h2>Is it safe?</h2>
+<p>The key does not open your account: for that you still have to sign in and give permission. Do not publish it, though: others could use up your daily limit.
+The app keeps it on the phone, encrypted, and sends it only to Google. You can delete the key at any time on the Clients page.</p>
+<hr>
+<div lang="ru" id="ru">
+<h1>Свой ключ Google</h1>
+<p>Ключ нужен только для входа в аккаунт Google. Лента, поиск, видео и история работают и без него. Встроенным ключом пользуются все, у кого есть
+«Стриж»: Google пускает через него в аккаунт только 100 человек, и дневной лимит запросов на всех один. Свой ключ бесплатный, а счётчик и лимит у него
+только ваши.</p>
+<p>Понадобится компьютер и минут десять. Войдите на нём в тот аккаунт Google, с которым смотрите YouTube.</p>
+
+<h2>Получить ключ</h2>
+<ol>
+<li>Создайте новый проект в <a href="https://console.cloud.google.com/projectcreate">Google Cloud</a>. Название любое.</li>
+<li>Включите <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">YouTube Data API v3</a> кнопкой «Enable». Проверьте, что вверху
+страницы выбран ваш новый проект.</li>
+<li>Откройте <a href="https://console.cloud.google.com/auth/overview/personal">настройку для личного использования</a> и пройдите её. Если спросят тип
+приложения, выберите «Desktop app»: этот ключ не понадобится.</li>
+<li>Откройте <a href="https://console.cloud.google.com/auth/clients">Clients</a> → «Create client» → тип <b>«TVs and Limited Input devices»</b> → «Create».</li>
+<li>Сразу скопируйте <b>Client ID</b> и <b>Client secret</b> или скачайте файл JSON. Целиком секрет Google показывает только в этот раз.</li>
+</ol>
+
+<h2>Вписать его в приложение</h2>
+<ol>
+<li>Перешлите обе строки на телефон, например письмом самому себе.</li>
+<li>В «Стриже» откройте настройки → «свой ключ Google», вставьте текст и нажмите «проверить и сохранить». Порядок не важен, лишние слова не мешают.</li>
+<li>Войдите в аккаунт на вкладке «моё». Аккаунт нужен тот же, в котором вы создали ключ.</li>
+<li>Удалите письмо с ключом.</li>
+</ol>
+
+<h2>Если настройка для личного использования не подошла</h2>
+<p>Её нет у проектов, которые уже настроены, и нужного типа в ней может не оказаться. Тогда создайте ещё один проект, повторите шаг 2 и настройте его
+обычным способом:</p>
+<ol>
+<li>В <a href="https://console.cloud.google.com/auth/overview">Google Auth Platform</a> нажмите «Get started», впишите любое название и свою почту, выберите
+«External».</li>
+<li>На странице <a href="https://console.cloud.google.com/auth/audience">Audience</a> в разделе «Test users» добавьте свой аккаунт Google.</li>
+<li>Продолжайте с шага 4. С таким ключом Google прекращает вход каждые 7 дней, и входить придётся заново.</li>
+</ol>
+
+<h2>Это безопасно?</h2>
+<p>Аккаунт сам ключ не открывает: для этого всё равно нужно войти и дать разрешение. Но не публикуйте его: другие могут израсходовать ваш дневной лимит.
+Приложение хранит ключ на телефоне в зашифрованном виде и отправляет только Google. Удалить его можно в любой момент на странице Clients.</p>
+</div>
+</body>
+</html>

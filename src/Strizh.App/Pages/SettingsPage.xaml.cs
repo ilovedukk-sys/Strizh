@@ -1,5 +1,4 @@
 using System;
-using System.Threading;
 using Windows.ApplicationModel;
 using Windows.Graphics.Display;
 using Windows.UI.Core;
@@ -38,8 +37,8 @@ namespace Strizh.App
             HistorySwitch.IsOn = Preferences.KeepsHistory;
             HistoryNote.Text = Texts.KeepHistoryNote;
             ClearButton.Content = Texts.ClearHistory;
+            KeyButton.Content = Texts.OwnKey;
             SignOutButton.Content = Texts.SignOut;
-            SignOutButton.Visibility = Services.IsSignedIn ? Visibility.Visible : Visibility.Collapsed;
             AboutTitle.Text = Texts.About;
             var version = Package.Current.Id.Version;
             AboutText.Text = Texts.AboutApp(version.Major + "." + version.Minor + "." + version.Build + "." + version.Revision);
@@ -51,6 +50,7 @@ namespace Strizh.App
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             DisplayInformation.AutoRotationPreferences = DisplayOrientations.Portrait;
+            SignOutButton.Visibility = Services.IsSignedIn ? Visibility.Visible : Visibility.Collapsed; // с другим ключом вход пропадает
         }
 
         private async void OnLanguageChanged(object sender, SelectionChangedEventArgs e)
@@ -99,14 +99,15 @@ namespace Strizh.App
             await Services.SaveAsync();
         }
 
+        private void OnKeyClicked(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(KeyPage));
+        }
+
         private async void OnSignOutClicked(object sender, RoutedEventArgs e)
         {
             SignOutButton.IsEnabled = false;
-            await Services.Google.SignOutAsync(CancellationToken.None);
-            await Services.SaveAccountAsync();
-            Services.ForgetSubscriptions();
-            Services.News.Clear();
-            await Services.SaveNewsAsync();
+            await Services.SignOutAsync();
             App.ShowStart();
         }
     }
